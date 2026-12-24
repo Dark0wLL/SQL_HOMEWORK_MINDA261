@@ -25,9 +25,17 @@ WHERE departure_city = 'Москва'
   AND arrival_city = 'Санкт-Петербург'
 GROUP BY departure_city, arrival_city;
 
--- Exercise 13: list only directions for which no ticket was sold.
--- LEFT JOIN retains flights without ticket_flights; count(tf.flight_id)=0
--- filters those directions. Their MAX/MIN ticket prices are necessarily NULL.
+-- Exercise 13: show every route direction. Unsold directions have NULL prices.
+SELECT f.departure_city,
+       f.arrival_city,
+       max(tf.amount) AS max_ticket_price,
+       min(tf.amount) AS min_ticket_price
+FROM bookings.flights_v AS f
+LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
+GROUP BY f.departure_city, f.arrival_city
+ORDER BY f.departure_city, f.arrival_city;
+
+-- Additional filter: show only directions with no ticket sales.
 SELECT f.departure_city,
        f.arrival_city,
        max(tf.amount) AS max_ticket_price,
@@ -36,16 +44,6 @@ FROM bookings.flights_v AS f
 LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
 GROUP BY f.departure_city, f.arrival_city
 HAVING count(tf.flight_id) = 0
-ORDER BY f.departure_city, f.arrival_city;
-
--- Additional control: all directions. NULL prices identify the unsold ones.
-SELECT f.departure_city,
-       f.arrival_city,
-       max(tf.amount) AS max_ticket_price,
-       min(tf.amount) AS min_ticket_price
-FROM bookings.flights_v AS f
-LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
-GROUP BY f.departure_city, f.arrival_city
 ORDER BY f.departure_city, f.arrival_city;
 
 -- Exercise 19.1: recursive ranges with iteration number.
