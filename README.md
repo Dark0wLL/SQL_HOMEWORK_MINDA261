@@ -1131,7 +1131,7 @@ ORDER BY aa.city, aa.airport_name;
 (5 rows)
 ~~~
 
-В демобазе у двух аэропортов Ульяновска разные коды: ULV и ULY.
+В демобазе у двух аэропортов Ульяновска разные коды: ULV и ULY. В подзапросе достаточно вывести city: агрегат count(*) используется в HAVING для фильтрации групп, но не обязан присутствовать в SELECT.
 
 ### Упражнение 23. Количество упорядоченных пар различных городов
 
@@ -1551,7 +1551,17 @@ WHERE aircraft_code = 'CR2';
 (1 row)
 ~~~
 
-Итоговое абсолютное значение — 2500. Если обе сессии выполняют относительное изменение range = range + 100, оба приращения могут быть учтены.
+Итоговое абсолютное значение — 2500: второе абсолютное присваивание выполняется после ожидания блокировки и перезаписывает значение 2100, установленное первой транзакцией. Это пример потерянного обновления (lost update), если бизнес-операция подразумевала накопление изменений.
+
+Если требуется именно прибавить 100 к актуальному значению, обе сессии должны выполнять относительный UPDATE:
+
+~~~sql
+UPDATE homework.hw_aircrafts_tx
+SET range = range + 100
+WHERE aircraft_code = 'CR2';
+~~~
+
+При последовательном выполнении двух таких транзакций PostgreSQL применяет оба приращения. Для более сложных операций можно также явно блокировать строку через SELECT ... FOR UPDATE либо использовать проверку версии (optimistic locking).
 
 </details>
 
@@ -1754,40 +1764,77 @@ SELECT * FROM org_chart;
 
 ### Упражнение 13. Проверка ограничения на структуру дерева
 
-Последовательно выполнены два изменения:
+Последовательно проверены два изменения связи начальника. После каждого изменения определение триггерной функции показывает, что проверяется только наличие ровно одного корневого узла, но не отсутствие циклов.
 
 ~~~sql
+SELECT pg_get_functiondef('check_org_chart()'::regprocedure);
+
+-- Experiment 1: Антон (3) подчиняется Захару (4), который уже подчинён Антону.
 UPDATE org_chart
 SET boss_emp_nbr = 4
 WHERE emp_nbr = 3;
 
+WITH RECURSIVE walk(start_emp_nbr, emp_nbr, boss_emp_nbr, path, cycle) AS (
+    SELECT emp_nbr, emp_nbr, boss_emp_nbr, ARRAY[emp_nbr], false
+    FROM org_chart
+    UNION ALL
+    SELECT w.start_emp_nbr, parent.emp_nbr, parent.boss_emp_nbr,
+           w.path || parent.emp_nbr,
+           parent.emp_nbr = ANY(w.path)
+    FROM walk AS w
+    JOIN org_chart AS parent ON parent.emp_nbr = w.boss_emp_nbr
+    WHERE w.boss_emp_nbr IS NOT NULL
+      AND NOT w.cycle
+)
+SELECT start_emp_nbr, path
+FROM walk
+WHERE cycle AND start_emp_nbr = 3;
+
+-- Experiment 2: Антон (3) is moved under Николай (8).
 UPDATE org_chart
 SET boss_emp_nbr = 8
 WHERE emp_nbr = 3;
+
+WITH RECURSIVE walk(start_emp_nbr, emp_nbr, boss_emp_nbr, path, cycle) AS (
+    SELECT emp_nbr, emp_nbr, boss_emp_nbr, ARRAY[emp_nbr], false
+    FROM org_chart
+    UNION ALL
+    SELECT w.start_emp_nbr, parent.emp_nbr, parent.boss_emp_nbr,
+           w.path || parent.emp_nbr,
+           parent.emp_nbr = ANY(w.path)
+    FROM walk AS w
+    JOIN org_chart AS parent ON parent.emp_nbr = w.boss_emp_nbr
+    WHERE w.boss_emp_nbr IS NOT NULL
+      AND NOT w.cycle
+)
+SELECT start_emp_nbr, path
+FROM walk
+WHERE cycle AND start_emp_nbr = 3;
 ~~~
 
-**Результат обеих команд:**
+**Результат обеих команд UPDATE:** UPDATE 1. Триггер не отклонил изменения.
+
+**Обнаруженные циклы диагностическим рекурсивным запросом:**
 
 ~~~text
-UPDATE 1
-UPDATE 1
+-- После первого UPDATE
+ start_emp_nbr |  path
+---------------+---------
+             3 | {3,4,3}
+
+-- После второго UPDATE
+ start_emp_nbr |   path
+---------------+-----------
+             3 | {3,8,5,3}
 ~~~
 
-Затем проверено определение триггерной функции:
-
-~~~sql
-SELECT pg_get_functiondef('check_org_chart()'::regprocedure);
-~~~
-
-В загруженном adj_list.sql функция проверяет, что в структуре остаётся ровно один корневой узел (boss_emp_nbr IS NULL). Проверки на циклы в ней нет. Поэтому оба изменения, создающие циклы, были приняты PostgreSQL.
+В загруженном adj_list.sql триггерная функция проверяет, что в структуре остаётся ровно один корневой узел (boss_emp_nbr IS NULL), но не делает рекурсивной проверки на циклы. Эксперименты показали, что одного условия «ровно один корень» недостаточно для проверки корректности иерархии.
 
 После эксперимента исходные данные восстановлены повторной загрузкой adj_list.sql:
 
 ~~~bash
 /Applications/Postgres.app/Contents/Versions/19/bin/psql -X -v ON_ERROR_STOP=1 -d ais -f ~/Downloads/adj_list.sql
 ~~~
-
-**Вывод:** контроль единственного корня не равнозначен проверке отсутствия циклических ссылок.
 
 ### Упражнение 14. Подъём по дереву к начальникам
 
@@ -1902,7 +1949,7 @@ SELECT delete_and_promote_subtree(3);
 Создано представление create_paths_5:
 
 ~~~sql
-CREATE VIEW create_paths_5
+CREATE OR REPLACE VIEW create_paths_5
 (level1, level2, level3, level4, level5) AS
 SELECT a1.emp, a2.emp, a3.emp, a4.emp, a5.emp
 FROM personnel_org_chart AS a1
@@ -1910,7 +1957,7 @@ LEFT JOIN personnel_org_chart AS a2 ON a1.emp = a2.boss
 LEFT JOIN personnel_org_chart AS a3 ON a2.emp = a3.boss
 LEFT JOIN personnel_org_chart AS a4 ON a3.emp = a4.boss
 LEFT JOIN personnel_org_chart AS a5 ON a4.emp = a5.boss
-WHERE a1.emp = 'Иван';
+WHERE a1.boss IS NULL;
 ~~~
 
 **Результат создания:** CREATE VIEW.
@@ -1918,7 +1965,8 @@ WHERE a1.emp = 'Иван';
 Проверка:
 
 ~~~sql
-SELECT * FROM create_paths_5;
+SELECT * FROM create_paths_5
+ORDER BY level1, level2, level3, level4, level5;
 ~~~
 
 **Результат:**
