@@ -25,8 +25,20 @@ WHERE departure_city = 'Москва'
   AND arrival_city = 'Санкт-Петербург'
 GROUP BY departure_city, arrival_city;
 
--- Exercise 13: keep all directions, including those with no ticket sales.
--- For unsold directions MAX and MIN are NULL. Do not limit the result to five rows.
+-- Exercise 13: list only directions for which no ticket was sold.
+-- LEFT JOIN retains flights without ticket_flights; count(tf.flight_id)=0
+-- filters those directions. Their MAX/MIN ticket prices are necessarily NULL.
+SELECT f.departure_city,
+       f.arrival_city,
+       max(tf.amount) AS max_ticket_price,
+       min(tf.amount) AS min_ticket_price
+FROM bookings.flights_v AS f
+LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
+GROUP BY f.departure_city, f.arrival_city
+HAVING count(tf.flight_id) = 0
+ORDER BY f.departure_city, f.arrival_city;
+
+-- Additional control: all directions. NULL prices identify the unsold ones.
 SELECT f.departure_city,
        f.arrival_city,
        max(tf.amount) AS max_ticket_price,
