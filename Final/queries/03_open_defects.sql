@@ -7,9 +7,9 @@ SELECT a.registration_number,
        d.detected_at,
        e.full_name AS inspector
 FROM defect d
-JOIN inspection i USING (inspection_id)
-JOIN aircraft a USING (aircraft_id)
-JOIN employee e USING (employee_id)
+JOIN inspection i ON i.inspection_id = d.inspection_id
+JOIN aircraft a ON a.aircraft_id = i.aircraft_id
+JOIN employee e ON e.employee_id = i.employee_id
 WHERE d.status <> 'resolved'
   AND d.severity IN ('high', 'critical')
   AND d.detected_at >= (
