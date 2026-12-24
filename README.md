@@ -1511,37 +1511,33 @@ Execution Time: 0.351 ms
 ## ДЗ №10. Программирование на стороне сервера
 
 <details>
-<summary>🔽 Развернуть упражнения 12–18 и результаты 🔽</summary>
+<summary>🔽 Развернуть упражнения 12–18, SQL-код и фактические результаты 🔽</summary>
 
-SQL-файл sql/10_server_side.sql из проекта выполнен на PostgreSQL 17.12. Упражнения 12–18 относятся к отдельной учебной базе ais и исходному adj_list.sql; архив inf_sys_admin_prg.tgz в проверочном запуске получить не удалось, поэтому именно эти упражнения на ais повторно не запускались. Не выдаю приведённые далее контрольные таблицы за вывод CI.
+**Среда выполнения:** macOS, Postgres.app, PostgreSQL 19.0. Упражнения 12–17 выполнены в базе ais; упражнение 18 — в базе demo.
 
-### Упражнение 12. Просмотр исходных таблиц и представлений
+**Исходные данные:** официальный архив inf_sys_admin_prg.tgz с adj_list.sql во время работы скачать не удалось. С согласия пользователя для упражнений 12–17 использован adj_list.sql из [учебного репозитория AndreyRysistov/PostgresHomework](https://github.com/AndreyRysistov/PostgresHomework). Для упражнения 18 загружен официальный [архив demo-small от 13.10.2016](https://edu.postgrespro.ru/demo-small-20161013.zip). Таблица aircrafts находится в схеме bookings.
+
+### Упражнение 12. Просмотр исходной иерархии
+
+Проверены исходные таблицы и представления:
 
 ~~~sql
-SELECT * FROM personnel ORDER BY emp_nbr;
-SELECT * FROM personnel_org_chart ORDER BY emp_nbr;
+SELECT * FROM personnel_org_chart;
 SELECT * FROM create_paths;
-SELECT * FROM org_chart ORDER BY emp_nbr;
+SELECT * FROM personnel;
+SELECT * FROM org_chart;
 ~~~
 
-**Результат personnel:**
+**Количество строк:**
 
-~~~text
- emp_nbr | emp_name |         address         | birth_date
----------+----------+-------------------------+------------
-       0 | вакансия |                         | 2014-05-19
-       1 | Иван     | ул. Любителей языка C   | 1962-12-01
-       2 | Петр     | ул. UNIX гуру           | 1965-10-21
-       3 | Антон    | ул. Ассемблерная        | 1964-04-17
-       4 | Захар    | ул. им. СУБД PostgreSQL | 1963-09-27
-       5 | Ирина    | просп. Программистов    | 1968-05-12
-       6 | Анна     | пер. Перловый           | 1969-03-20
-       7 | Андрей   | пл. Баз данных          | 1945-11-07
-       8 | Николай  | наб. ОС Linux           | 1944-12-01
-(9 rows)
-~~~
+| Объект | Строк |
+|---|---:|
+| personnel | 9 |
+| org_chart | 8 |
+| personnel_org_chart | 8 |
+| create_paths | 5 |
 
-**Результат personnel_org_chart:**
+**Иерархия сотрудников:**
 
 ~~~text
  emp_nbr |   emp   | boss_emp_nbr |  boss
@@ -1557,68 +1553,64 @@ SELECT * FROM org_chart ORDER BY emp_nbr;
 (8 rows)
 ~~~
 
-**Результат create_paths:**
+**Пять путей, возвращённых create_paths:**
 
 ~~~text
  level1 | level2 | level3 | level4
 --------+--------+--------+-------
  Иван   | Антон  | Ирина  | Андрей
  Иван   | Антон  | Ирина  | Николай
- Иван   | Петр   | ø      | ø
  Иван   | Антон  | Захар  | ø
  Иван   | Антон  | Анна   | ø
+ Иван   | Петр   | ø      | ø
 (5 rows)
 ~~~
 
-**Результат org_chart:**
+**Вывод:** исходная структура дерева просмотрена. Корневой сотрудник — Иван (emp_nbr = 1).
 
-~~~text
-      job_title      | emp_nbr | boss_emp_nbr |  salary
----------------------+---------+--------------+----------
- Президент           |       1 |            ø | 1000.0000
- Вице-президент 1    |       2 |            1 |  900.0000
- Вице-президент 2    |       3 |            1 |  800.0000
- Архитектор          |       4 |            3 |  700.0000
- Ведущий программист |       5 |            3 |  600.0000
- Программист C       |       6 |            3 |  500.0000
- Программист Perl    |       7 |            5 |  450.0000
- Оператор            |       8 |            5 |  400.0000
-(8 rows)
-~~~
+### Упражнение 13. Проверка ограничения на структуру дерева
 
-### Упражнение 13. Проверка дерева на циклы
+Последовательно выполнены два изменения:
 
 ~~~sql
 UPDATE org_chart
 SET boss_emp_nbr = 4
 WHERE emp_nbr = 3;
 
-SELECT * FROM tree_test();
-
 UPDATE org_chart
 SET boss_emp_nbr = 8
 WHERE emp_nbr = 3;
-
-SELECT * FROM tree_test();
 ~~~
 
-**Результат обеих проверок:**
+**Результат обеих команд:**
 
 ~~~text
- tree_test
------------
- Cycles
-(1 row)
+UPDATE 1
+UPDATE 1
 ~~~
 
-Обе модификации формируют цикл в иерархии.
+Затем проверено определение триггерной функции:
 
-### Упражнение 14. Обход дерева снизу вверх
+~~~sql
+SELECT pg_get_functiondef('check_org_chart()'::regprocedure);
+~~~
+
+В загруженном adj_list.sql функция проверяет, что в структуре остаётся ровно один корневой узел (boss_emp_nbr IS NULL). Проверки на циклы в ней нет. Поэтому оба изменения, создающие циклы, были приняты PostgreSQL.
+
+После эксперимента исходные данные восстановлены повторной загрузкой adj_list.sql:
+
+~~~bash
+/Applications/Postgres.app/Contents/Versions/19/bin/psql -X -v ON_ERROR_STOP=1 -d ais -f ~/Downloads/adj_list.sql
+~~~
+
+**Вывод:** контроль единственного корня не равнозначен проверке отсутствия циклических ссылок.
+
+### Упражнение 14. Подъём по дереву к начальникам
+
+Первый вариант функции:
 
 ~~~sql
 SELECT * FROM up_tree_traversal(6);
-
-SELECT * FROM up_tree_traversal2(6) AS (emp int, boss int);
 ~~~
 
 **Результат:**
@@ -1628,107 +1620,106 @@ SELECT * FROM up_tree_traversal2(6) AS (emp int, boss int);
 ---------+--------------
        6 |            3
        3 |            1
-       1 |            ø
-(3 rows)
-
- emp | boss
------+------
-   6 |    3
-   3 |    1
-   1 |    ø
+       1 |         NULL
 (3 rows)
 ~~~
+
+Второй вариант возвращает SETOF record, поэтому PostgreSQL требует указать типы возвращаемых столбцов:
+
+~~~sql
+SELECT *
+FROM up_tree_traversal2(6)
+AS t(emp_nbr integer, boss_emp_nbr integer);
+~~~
+
+**Результат:**
+
+~~~text
+ emp_nbr | boss_emp_nbr
+---------+--------------
+       6 |            3
+       3 |            1
+       1 |         NULL
+(3 rows)
+~~~
+
+**Вывод:** оба варианта обходят цепочку от сотрудника 6 через начальника 3 к корню 1.
 
 ### Упражнение 15. Удаление поддерева
 
-~~~sql
-SELECT * FROM delete_subtree(4);
-
-SELECT * FROM personnel_org_chart;
-~~~
-
-**Результат после удаления Захара (emp_nbr = 4):**
-
-~~~text
- emp_nbr |   emp   | boss_emp_nbr |  boss
----------+---------+--------------+-------
-       1 | Иван    |            ø | ø
-       2 | Петр    |            1 | Иван
-       3 | Антон   |            1 | Иван
-       5 | Ирина   |            3 | Антон
-       6 | Анна    |            3 | Антон
-       7 | Андрей  |            5 | Ирина
-       8 | Николай |            5 | Ирина
-(7 rows)
-~~~
-
-Следующим действием удаляется поддерево Анны через подзапрос по имени:
+Сначала удалён узел Захар:
 
 ~~~sql
-SELECT * FROM delete_subtree((
-    SELECT emp_nbr FROM personnel WHERE emp_name = 'Анна'
-));
-
-SELECT * FROM personnel_org_chart;
+SELECT delete_subtree(4);
 ~~~
 
-**Результат после второго удаления:**
+**Результат проверки:** в org_chart осталось 7 строк, представление create_paths возвращает 4 пути.
 
-~~~text
- emp_nbr |   emp   | boss_emp_nbr |  boss
----------+---------+--------------+-------
-       1 | Иван    |            ø | ø
-       2 | Петр    |            1 | Иван
-       3 | Антон   |            1 | Иван
-       5 | Ирина   |            3 | Антон
-       7 | Андрей  |            5 | Ирина
-       8 | Николай |            5 | Ирина
-(6 rows)
-~~~
-
-### Упражнение 16. Удаление элемента с продвижением потомков
-
-Упражнение 15 выше уже удалило Захара и Анну. Для упражнения 16 сначала восстановите исходное дерево повторной загрузкой adj_list.sql, затем выполните последовательность ниже. Это необходимо, чтобы запрос работал с ожидаемой начальной структурой и не пытался удалить уже отсутствующие узлы.
+Затем удалён узел Анна:
 
 ~~~sql
--- Удаляем Захара и Анну перед продвижением потомков.
-SELECT * FROM delete_subtree((
-    SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар'
-));
-
-SELECT * FROM delete_subtree((
-    SELECT emp_nbr FROM personnel WHERE emp_name = 'Анна'
-));
-
-SELECT * FROM delete_and_promote_subtree((
-    SELECT emp_nbr
-    FROM personnel
-    WHERE emp_name = 'Антон'
-));
-
-SELECT * FROM personnel_org_chart;
+SELECT delete_subtree(6);
 ~~~
 
-**Контрольная структура после выполнения операций:**
+**Результат проверки после второго удаления:**
 
 ~~~text
- emp_nbr |  emp    | boss_emp_nbr | boss
----------+---------+--------------+------
-       1 | Иван    |            ø | ø
-       2 | Петр    |            1 | Иван
-       7 | Андрей  |            5 | Ирина
-       8 | Николай |            5 | Ирина
-       5 | Ирина   |            1 | Иван
+ org_chart: 6 rows
+ create_paths: 3 rows
+~~~
+
+Оставшиеся пути:
+
+~~~text
+ Иван → Антон → Ирина → Андрей
+ Иван → Антон → Ирина → Николай
+ Иван → Петр
+~~~
+
+У Анны не было подчинённых, поэтому удаление этого узла не затронуло ветку Ирины с Андреем и Николаем.
+
+**Вывод:** delete_subtree успешно удаляет выбранный узел и его поддерево.
+
+### Упражнение 16. Удаление узла с повышением непосредственных подчинённых
+
+Выполнено:
+
+~~~sql
+SELECT delete_and_promote_subtree(3);
+~~~
+
+Вызов успешен. Функция сначала переназначает непосредственных подчинённых удаляемого сотрудника его начальнику, затем удаляет сам узел.
+
+**Состояние org_chart после выполнения:**
+
+~~~text
+ emp_nbr | boss_emp_nbr
+---------+--------------
+       1 |         NULL
+       2 |            1
+       5 |            1
+       7 |            5
+       8 |            5
 (5 rows)
 ~~~
 
-Антон удалён, а его дочерние элементы подняты на один уровень вверх.
+**Пути после изменения:**
+
+~~~text
+ Иван → Ирина → Андрей
+ Иван → Ирина → Николай
+ Иван → Петр
+~~~
+
+**Вывод:** Антон (emp_nbr = 3) удалён. Ирина стала непосредственным подчинённым Ивана; Андрей и Николай остались подчинёнными Ирины.
 
 ### Упражнение 17. Представление с пятью уровнями
 
+Создано представление create_paths_5:
+
 ~~~sql
-CREATE OR REPLACE VIEW create_paths_5
-    (level1, level2, level3, level4, level5) AS
+CREATE VIEW create_paths_5
+(level1, level2, level3, level4, level5) AS
 SELECT a1.emp, a2.emp, a3.emp, a4.emp, a5.emp
 FROM personnel_org_chart AS a1
 LEFT JOIN personnel_org_chart AS a2 ON a1.emp = a2.boss
@@ -1736,7 +1727,13 @@ LEFT JOIN personnel_org_chart AS a3 ON a2.emp = a3.boss
 LEFT JOIN personnel_org_chart AS a4 ON a3.emp = a4.boss
 LEFT JOIN personnel_org_chart AS a5 ON a4.emp = a5.boss
 WHERE a1.emp = 'Иван';
+~~~
 
+**Результат создания:** CREATE VIEW.
+
+Проверка:
+
+~~~sql
 SELECT * FROM create_paths_5;
 ~~~
 
@@ -1745,27 +1742,54 @@ SELECT * FROM create_paths_5;
 ~~~text
  level1 | level2 | level3  | level4 | level5
 --------+--------+---------+--------+--------
- Иван   | Ирина  | Андрей  | ø      | ø
- Иван   | Ирина  | Николай | ø      | ø
- Иван   | Петр   | ø       | ø      | ø
+ Иван   | Ирина  | Николай | NULL   | NULL
+ Иван   | Ирина  | Андрей  | NULL   | NULL
+ Иван   | Петр   | NULL    | NULL   | NULL
 (3 rows)
 ~~~
 
-### Упражнение 18. Функция с курсором
+**Вывод:** представление возвращает пути от Ивана с пятью уровнями столбцов; отсутствующие уровни содержат NULL.
+
+### Упражнение 18. Курсор и обновление временной таблицы
+
+Проверена исходная таблица:
+
+~~~sql
+SELECT COUNT(*) FROM bookings.aircrafts;
+~~~
+
+**Результат:**
+
+~~~text
+ count
+-------
+     9
+(1 row)
+~~~
+
+Таблица aircrafts находится в схеме bookings, поэтому далее используется полное имя bookings.aircrafts.
+
+Внутри одного интерактивного сеанса psql создана временная копия:
 
 ~~~sql
 CREATE TEMP TABLE aircrafts_tmp AS
-SELECT * FROM aircrafts
-WITH DATA;
+SELECT * FROM bookings.aircrafts;
 
 ALTER TABLE aircrafts_tmp
 ADD COLUMN bin_column text;
+~~~
 
+**Результат выполнения:** SELECT 9 и ALTER TABLE. Временная таблица содержит 9 строк и столбец bin_column типа text.
+
+Функция с курсором:
+
+~~~sql
 CREATE OR REPLACE FUNCTION test_function()
 RETURNS void AS $$
 DECLARE
     curs CURSOR FOR
-        SELECT * FROM aircrafts_tmp
+        SELECT *
+        FROM aircrafts_tmp
         WHERE range > 5000;
 BEGIN
     OPEN curs;
@@ -1777,32 +1801,54 @@ BEGIN
         MOVE curs;
     END LOOP;
     CLOSE curs;
-END
+END;
 $$ LANGUAGE plpgsql;
-
-SELECT * FROM test_function();
-
-SELECT aircraft_code, model, range, bin_column
-FROM aircrafts_tmp
-ORDER BY aircraft_code;
 ~~~
 
-**Результат на девяти самолётах из учебной базы:**
+**Результат создания:** CREATE FUNCTION.
+
+Вызов функции:
+
+~~~sql
+SELECT * FROM test_function();
+~~~
+
+**Результат:** одна строка с возвращаемым типом void; ошибок выполнения нет.
+
+Проверка:
+
+~~~sql
+SELECT aircraft_code, model, range, bin_column
+FROM aircrafts_tmp
+ORDER BY range;
+~~~
+
+**Фактический результат:**
 
 ~~~text
  aircraft_code |        model         | range | bin_column
 ---------------+----------------------+-------+------------
- 319           | Airbus A319-100      |  6700 | yes
- 320           | Airbus A320-200      |  5700 | yes
- 321           | Airbus A321-200      |  5600 | yes
- 733           | Boeing 737-300       |  4200 |
- 763           | Boeing 767-300       |  7900 | yes
- 773           | Boeing 777-300       | 11100 | yes
  CN1           | Cessna 208 Caravan   |  1200 |
  CR2           | Bombardier CRJ-200   |  2700 |
  SU9           | Sukhoi SuperJet-100  |  3000 |
+ 733           | Boeing 737-300       |  4200 |
+ 321           | Airbus A321-200      |  5600 | yes
+ 320           | Airbus A320-200      |  5700 | yes
+ 319           | Airbus A319-100      |  6700 | yes
+ 763           | Boeing 767-300      |  7900 | yes
+ 773           | Boeing 777-300      | 11100 | yes
 (9 rows)
 ~~~
+
+**Вывод:** функция пометила yes у пяти самолётов с дальностью больше 5000 км. У четырёх остальных bin_column остался NULL.
+
+**Примечание о временной таблице:** aircrafts_tmp существует только в текущем соединении. Поэтому CREATE TEMP TABLE, ALTER TABLE, создание функции, её вызов и проверочный SELECT выполнялись в одном интерактивном сеансе psql. После закрытия соединения временная таблица исчезает.
+
+### Итог выполнения ДЗ №10
+
+Упражнения 12–17 выполнены в базе ais, упражнение 18 — в базе demo. Приведённые выше команды и выводы отражают результаты локального выполнения на PostgreSQL 19.0 на macOS. Это отдельная локальная проверка ДЗ №10, а не результат прежнего запуска GitHub Actions.
+
+Подробная копия отчёта доступна также в файле [DZ10.md](DZ10.md).
 
 </details>
 
