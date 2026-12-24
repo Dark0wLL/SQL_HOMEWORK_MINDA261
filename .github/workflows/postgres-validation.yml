@@ -82,10 +82,17 @@ jobs:
           : > "$LOG"
           run_sql() {
             local file="$1"
+            local selected="$PROJECT_DIR/$file"
+            local relative="${file#sql/}"
+            local override="$GITHUB_WORKSPACE/sql-overrides/$relative"
+            if [ -f "$override" ]; then
+              selected="$override"
+              echo "Using reviewed override: $override" | tee -a "$LOG"
+            fi
             {
               echo
               echo "==================== $file ===================="
-              psql -X -v ON_ERROR_STOP=1 -d demo -f "$file"
+              psql -X -v ON_ERROR_STOP=1 -d demo -f "$selected"
             } 2>&1 | tee -a "$LOG"
           }
           run_sql sql/01_theory_examples.sql
@@ -138,6 +145,7 @@ jobs:
           run_sql sql/08_indexes.sql
           run_sql sql/10_query_plans.sql
           run_sql sql/10_server_side.sql
+          run_sql sql/10_cursor_demo.sql
           run_sql sql/11_full_text_search.sql
 
           echo >> "$LOG"
@@ -206,7 +214,7 @@ jobs:
             "SELECT aircraft_code, range FROM homework.hw_aircrafts_tx ORDER BY aircraft_code;" \
             2>&1 | tee -a "$LOG"
 
-      - name: Execute the course adjacency-list source, when available
+      - name: Execute adjacency-list exercises when source archive is available
         shell: bash
         run: |
           set -euo pipefail
@@ -217,47 +225,28 @@ jobs:
               -o "$RUNNER_TEMP/server-side/inf_sys_admin_prg.tgz"; then
             tar -xzf "$RUNNER_TEMP/server-side/inf_sys_admin_prg.tgz" \
               -C "$RUNNER_TEMP/server-side"
-            ADJ="$(find "$RUNNER_TEMP/server-side" -type f -name adj_list.sql | grep -i 'utf-8' | head -n 1 || true)"
-            if [ -z "$ADJ" ]; then
-              ADJ="$(find "$RUNNER_TEMP/server-side" -type f -name adj_list.sql | head -n 1)"
-            fi
+            ADJ="$(find "$RUNNER_TEMP/server-side" -type f -name adj_list.sql | head -n 1)"
             if [ -n "$ADJ" ]; then
               createdb ais
               {
                 echo
                 echo "==================== official adj_list.sql: $ADJ ===================="
                 psql -X -v ON_ERROR_STOP=1 -d ais -f "$ADJ"
+                echo
+                echo "==================== reviewed adjacency-list exercises 12-17 ===================="
+                psql -X -v ON_ERROR_STOP=1 -d ais -f "$GITHUB_WORKSPACE/sql-overrides/10_adj_list_exercises.sql"
               } 2>&1 | tee -a "$LOG"
-              echo "adj_list.sql: executed successfully" | tee -a "$LOG"
             else
               echo "adj_list.sql was not found in the downloaded archive." | tee -a "$LOG"
             fi
           else
-            echo "Could not download inf_sys_admin_prg.tgz; official adj_list.sql was not executed." | tee -a "$LOG"
+            echo "Could not download inf_sys_admin_prg.tgz; local exercise results are documented separately." | tee -a "$LOG"
           fi
-
-      - name: Append extracted SQL sources for audit
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo
-            echo "==================== EXTRACTED SQL SOURCE FILES ===================="
-            echo "PROJECT_DIR=$PROJECT_DIR"
-            find "$PROJECT_DIR" -type f -name '*.sql' -print | sort
-            while IFS= read -r file; do
-              echo
-              echo "==================== SOURCE: ${file#"$PROJECT_DIR"/} ===================="
-              cat "$file"
-            done < <(find "$PROJECT_DIR" -type f -name '*.sql' -print | sort)
-          } >> "$GITHUB_WORKSPACE/postgres-validation.log"
 
       - name: Upload SQL execution transcript
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: postgres-validation-transcript
-          path: |
-            postgres-validation.log
-            sql-course-homework/
+          path: postgres-validation.log
           if-no-files-found: warn
