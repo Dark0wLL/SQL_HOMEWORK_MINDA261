@@ -55,31 +55,25 @@ ROLLBACK;
 -- Exercise 14: traverse from employee 6 upward to the root.
 SELECT * FROM up_tree_traversal(6);
 
--- Exercise 15: remove Zahар and inspect the tree, then roll back.
-BEGIN;
+-- Exercise 15: remove Zahар and then Anna, preserving the resulting tree.
 SELECT delete_subtree(
     (SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар')
 );
 SELECT * FROM personnel_org_chart ORDER BY emp_nbr;
 SELECT * FROM create_paths;
-ROLLBACK;
 
--- Exercise 16: first remove Захар and Анна, then remove Антон and promote
--- his immediate children to his boss. Roll back so later exercises see
--- the original tree.
-BEGIN;
-SELECT delete_subtree(
-    (SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар')
-);
 SELECT delete_subtree(
     (SELECT emp_nbr FROM personnel WHERE emp_name = 'Анна')
 );
+SELECT * FROM personnel_org_chart ORDER BY emp_nbr;
+SELECT * FROM create_paths;
+
+-- Exercise 16: delete Антон and promote his direct reports to Иван.
 SELECT delete_and_promote_subtree(
     (SELECT emp_nbr FROM personnel WHERE emp_name = 'Антон')
 );
 SELECT * FROM personnel_org_chart ORDER BY emp_nbr;
 SELECT * FROM create_paths;
-ROLLBACK;
 
 -- Exercise 17: five columns for paths starting at every root node.
 CREATE OR REPLACE VIEW create_paths_5
