@@ -12,13 +12,10 @@ LIMIT 10;
 -- The self-join pairs opposite routes; the comparison suppresses the reverse duplicate.
 SELECT DISTINCT r.departure_city, r.arrival_city
 FROM bookings.routes AS r
-JOIN bookings.routes AS rr
-  ON r.arrival_city = rr.departure_city
- AND rr.arrival_city = r.departure_city
 JOIN bookings.aircrafts AS a
   ON r.aircraft_code = a.aircraft_code
 WHERE a.model = 'Boeing 777-300'
-  AND r.arrival_city > rr.arrival_city
+  AND r.departure_city > r.arrival_city
 ORDER BY r.departure_city, r.arrival_city;
 
 -- Exercise 9: number of routes from Moscow to Saint Petersburg.
