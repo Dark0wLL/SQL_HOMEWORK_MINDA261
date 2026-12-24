@@ -27,21 +27,36 @@ END;
 $$;
 SELECT * FROM homework.hw_progress ORDER BY student_id;
 
--- Exercise 9: NOT NULL rejects NULL, CHECK also rejects empty/blank strings.
-DROP TABLE IF EXISTS homework.hw_students;
-CREATE TABLE homework.hw_students (
+-- Exercise 9: NOT NULL permits empty text; CHECK is needed to reject it.
+CREATE TEMP TABLE hw_students_nn (
+    student_id integer PRIMARY KEY,
+    student_name text NOT NULL
+);
+INSERT INTO hw_students_nn VALUES (1, '');
+SELECT student_id, quote_nullable(student_name) AS student_name,
+       length(student_name) AS name_length
+FROM hw_students_nn;
+
+CREATE TEMP TABLE hw_students_nonblank (
     student_id integer PRIMARY KEY,
     student_name text NOT NULL CHECK (btrim(student_name) <> '')
 );
-INSERT INTO homework.hw_students VALUES (1, 'Анна');
+INSERT INTO hw_students_nonblank VALUES (1, 'Анна');
 DO $$
 BEGIN
-    INSERT INTO homework.hw_students VALUES (2, '   ');
+    INSERT INTO hw_students_nonblank VALUES (2, '');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK rejected a blank name.';
+    RAISE NOTICE 'Expected: CHECK rejected an empty string.';
 END;
 $$;
-SELECT * FROM homework.hw_students ORDER BY student_id;
+DO $$
+BEGIN
+    INSERT INTO hw_students_nonblank VALUES (3, '   ');
+EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'Expected: CHECK rejected a whitespace-only string.';
+END;
+$$;
+SELECT * FROM hw_students_nonblank ORDER BY student_id;
 
 -- Exercise 17: views expose appropriate logical subsets of information.
 CREATE OR REPLACE VIEW homework.hw_pilot_flight_schedule AS
@@ -68,27 +83,33 @@ FROM bookings.bookings AS b
 LEFT JOIN bookings.tickets AS t USING (book_ref)
 GROUP BY b.book_ref, b.book_date, b.total_amount;
 
--- Check the views by selecting sample rows from each one.
+-- Explicit vertical and horizontal view examples.
+CREATE OR REPLACE VIEW homework.hw_airport_names AS
+SELECT airport_code, airport_name, city
+FROM bookings.airports;
+
+CREATE OR REPLACE VIEW homework.hw_siberian_airports AS
+SELECT *
+FROM bookings.airports
+WHERE city IN ('Новосибирск', 'Кемерово');
+
+-- Check the views with sample rows.
 SELECT * FROM homework.hw_pilot_flight_schedule ORDER BY flight_id LIMIT 1;
 SELECT * FROM homework.hw_dispatcher_flight_status ORDER BY flight_id LIMIT 1;
 SELECT * FROM homework.hw_passenger_ticket_info ORDER BY ticket_no, flight_id LIMIT 1;
 SELECT * FROM homework.hw_cashier_booking_summary ORDER BY book_ref LIMIT 1;
+SELECT * FROM homework.hw_airport_names ORDER BY airport_code LIMIT 1;
+SELECT * FROM homework.hw_siberian_airports ORDER BY airport_code LIMIT 1;
 
 -- Views restrict columns/shape, not the identity of the current user.
 -- Production passenger-specific access must also use roles/privileges and RLS.
 
--- Exercise 18: create a safe working copy, add a JSONB column and update one aircraft.
-DROP TABLE IF EXISTS homework.hw_aircrafts_json;
-CREATE TABLE homework.hw_aircrafts_json AS
-SELECT aircraft_code, model, range, '{}'::jsonb AS specifications
-FROM bookings.aircrafts;
+-- Exercise 18: alter aircrafts in a transaction, update JSONB, inspect, then roll back.
+BEGIN;
+ALTER TABLE bookings.aircrafts
+    ADD COLUMN IF NOT EXISTS specifications jsonb;
 
-ALTER TABLE homework.hw_aircrafts_json
-    ALTER COLUMN specifications SET NOT NULL,
-    ADD CONSTRAINT hw_aircrafts_spec_object
-    CHECK (jsonb_typeof(specifications) = 'object');
-
-UPDATE homework.hw_aircrafts_json
+UPDATE bookings.aircrafts
 SET specifications = '{
     "crew": 2,
     "engines": {"type": "IAE V2500", "num": 2}
@@ -96,13 +117,14 @@ SET specifications = '{
 WHERE aircraft_code = '320';
 
 SELECT model, specifications
-FROM homework.hw_aircrafts_json
+FROM bookings.aircrafts
 WHERE aircraft_code = '320';
 
 SELECT model, specifications -> 'engines' AS engines
-FROM homework.hw_aircrafts_json
+FROM bookings.aircrafts
 WHERE aircraft_code = '320';
 
 SELECT model, specifications #> '{engines, type}' AS engine_type
-FROM homework.hw_aircrafts_json
+FROM bookings.aircrafts
 WHERE aircraft_code = '320';
+ROLLBACK;
