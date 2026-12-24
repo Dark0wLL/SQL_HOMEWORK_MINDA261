@@ -1271,7 +1271,7 @@ SELECT * FROM unique_null_hw;
 (2 rows)
 ~~~
 
-Обе строки допустимы: обычный UNIQUE-индекс считает NULL различными. Начиная с PostgreSQL 15 можно задать NULLS NOT DISTINCT, чтобы изменить это поведение.
+Обе строки допустимы: обычный UNIQUE-индекс считает NULL различными. Начиная с PostgreSQL 15 можно задать NULLS NOT DISTINCT, чтобы NULL участвовал в сравнении как обычное равное значение.
 
 ### Упражнение 3. Селективность и индекс по fare_conditions
 
@@ -1307,22 +1307,19 @@ ANALYZE ticket_flights_hw;
 
 -- Планы после создания индекса.
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT *
-FROM ticket_flights_hw
+SELECT * FROM ticket_flights_hw
 WHERE fare_conditions = 'Comfort';
 
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT *
-FROM ticket_flights_hw
+SELECT * FROM ticket_flights_hw
 WHERE fare_conditions = 'Business';
 
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT *
-FROM ticket_flights_hw
+SELECT * FROM ticket_flights_hw
 WHERE fare_conditions = 'Economy';
 ~~~
 
-**Результат подсчёта на demo-small:**
+**Распределение строк на demo-small:**
 
 ~~~text
  fare_conditions | count
@@ -1333,23 +1330,23 @@ WHERE fare_conditions = 'Economy';
 (3 rows)
 ~~~
 
-**Фактическое время одного запуска EXPLAIN (ANALYZE, BUFFERS) на PostgreSQL 17.12:**
+**Одно измерение на PostgreSQL 17.12 в CI:**
 
 ~~~text
 Строк в таблице: 1 045 726.
 
 До индекса:
-Comfort: 70.906 ms (17 291 строк)
-Business: 67.953 ms (107 642 строки)
-Economy: 121.005 ms (920 793 строки)
+Comfort: 55.114 ms (17 291 строк, Seq Scan)
+Business: 53.991 ms (107 642 строк, Seq Scan)
+Economy: 98.645 ms (920 793 строк, Seq Scan)
 
 После индекса:
-Comfort: 3.724 ms (17 291 строк, Bitmap Heap Scan)
-Business: 29.838 ms (107 642 строки, Bitmap Heap Scan)
-Economy: 120.683 ms (920 793 строки, Seq Scan)
+Comfort: 3.378 ms (17 291 строк, Bitmap Heap Scan)
+Business: 24.980 ms (107 642 строк, Bitmap Heap Scan)
+Economy: 99.425 ms (920 793 строк, Seq Scan)
 ~~~
 
-Это один фактический запуск в CI, а не среднее нескольких повторов. Время зависит от кеша, нагрузки и оборудования. По плану видно, что индекс ускорил выборку Comfort и Business; для Economy планировщик оставил последовательное сканирование, поскольку выбирается большая часть таблицы.
+Индекс помог при выборке меньших долей таблицы (Comfort и Business). Для Economy выбирается большая часть строк, поэтому последовательное сканирование оказалось выгоднее. Время — результат одного запуска, не среднее; оно зависит от оборудования, нагрузки и состояния кэша.
 
 </details>
 
@@ -1508,130 +1505,131 @@ WHERE aircraft_code = 'CR2';
 <details>
 <summary>🔽 Развернуть решения и планы выполнения 🔽</summary>
 
-### Упражнение 3. План CTE
+Планы сняты на demo-small. Параметры cost, actual time, rows и buffers зависят от версии PostgreSQL, статистики и кэша; важнее структура плана и то, какие узлы выполняют основную работу.
+
+### Упражнение 3. План CTE: MATERIALIZED и NOT MATERIALIZED
 
 ~~~sql
-EXPLAIN (ANALYZE, BUFFERS)
-WITH city_from AS (
-    SELECT DISTINCT city
-    FROM bookings.airports
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+WITH aircraft_list AS MATERIALIZED (
+    SELECT aircraft_code, model, range
+    FROM bookings.aircrafts
 )
-SELECT count(*)
-FROM city_from AS a1
-JOIN city_from AS a2
-  ON a1.city <> a2.city;
+SELECT * FROM aircraft_list
+WHERE model ILIKE '%Boeing%';
+
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+WITH aircraft_list AS NOT MATERIALIZED (
+    SELECT aircraft_code, model, range
+    FROM bookings.aircrafts
+)
+SELECT * FROM aircraft_list
+WHERE model ILIKE '%Boeing%';
 ~~~
 
-**Фактический план на demo-small:**
+**MATERIALIZED — ключевые узлы фактического плана:**
 
 ~~~text
-Aggregate  (actual time=2.074..2.075 rows=1 loops=1)
-  Buffers: shared hit=2
-  CTE city_from
-    -> HashAggregate (actual time=0.036..0.043 rows=101 loops=1)
-         Group Key: airports.city
-         -> Seq Scan on airports (actual time=0.004..0.010 rows=104 loops=1)
-  -> Nested Loop (actual time=0.039..1.643 rows=10100 loops=1)
-       Join Filter: (a1.city <> a2.city)
-       Rows Removed by Join Filter: 101
-       -> CTE Scan on city_from a1 (actual rows=101 loops=1)
-       -> CTE Scan on city_from a2 (actual rows=101 loops=101)
-Planning Time: 0.260 ms
-Execution Time: 2.141 ms
+CTE Scan on aircraft_list (actual rows=3 loops=1)
+  Filter: (aircraft_list.model ~~* '%Boeing%'::text)
+  Rows Removed by Filter: 6
+  CTE aircraft_list
+    -> Seq Scan on bookings.aircrafts (actual rows=9 loops=1)
+Execution Time: 0.092 ms
 ~~~
 
-План показывает однократное построение 101 уникального города через HashAggregate, затем два чтения результата CTE и 10 100 упорядоченных пар. Фактическое время этого запуска — 2.141 ms.
+**NOT MATERIALIZED — ключевые узлы фактического плана:**
+
+~~~text
+Seq Scan on bookings.aircrafts (actual rows=3 loops=1)
+  Filter: (aircrafts.model ~~* '%Boeing%'::text)
+  Rows Removed by Filter: 6
+Execution Time: 0.030 ms
+~~~
+
+В первом случае сначала материализуются все 9 строк CTE, а внешний запрос фильтрует результат. Во втором случае CTE встраивается в основной запрос, и фильтр выполняется непосредственно при чтении таблицы.
 
 ### Упражнение 6. Оконная функция и WindowAgg
 
 ~~~sql
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT airport_name,
-       city,
-       round(latitude::numeric, 2) AS ltd,
-       timezone,
-       rank() OVER (
-           PARTITION BY timezone
-           ORDER BY latitude DESC
-       )
-FROM bookings.airports
-WHERE timezone IN ('Asia/Irkutsk', 'Asia/Krasnoyarsk')
-ORDER BY timezone, rank;
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT flight_no,
+       scheduled_departure,
+       row_number() OVER (
+           PARTITION BY flight_no
+           ORDER BY scheduled_departure
+       ) AS departure_number
+FROM bookings.flights;
 ~~~
 
-**Фактический план на demo-small:**
+**Ключевые узлы фактического плана:**
 
 ~~~text
-Incremental Sort (actual time=0.093..0.094 rows=13 loops=1)
-  Sort Key: timezone, (rank() OVER (?))
-  Presorted Key: timezone
-  -> WindowAgg (actual time=0.053..0.069 rows=13 loops=1)
-       -> Sort (actual time=0.041..0.042 rows=13 loops=1)
-            Sort Key: timezone, latitude DESC
-            -> Seq Scan on airports
-                 Filter: timezone = ANY
-                   ('{Asia/Irkutsk,Asia/Krasnoyarsk}'::text[])
-                 Rows Removed by Filter: 91
-Planning Time: 0.256 ms
-Execution Time: 0.132 ms
+WindowAgg (actual rows=33121 loops=1)
+  -> Index Only Scan using flights_flight_no_scheduled_departure_key
+       on bookings.flights (actual rows=33121 loops=1)
+Planning Time: 0.141 ms
+Execution Time: 14.697 ms
 ~~~
 
-WindowAgg вычислил rank() для 13 аэропортов; перед ним выполнена сортировка по часовому поясу и широте. Итоговый Incremental Sort сохранил предварительную сортировку и упорядочил результат по timezone и rank. Фактическое время — 0.132 ms.
+WindowAgg вычисляет row_number внутри каждой группы flight_no в порядке scheduled_departure. Индекс уже содержит поля в требуемом порядке, поэтому отдельный узел Sort в этом запуске не потребовался.
 
 ### Упражнение 8. Коррелированный подзапрос и LEFT JOIN
 
+Сначала число маршрутов считается коррелированным подзапросом:
+
 ~~~sql
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT a.aircraft_code,
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT a.aircraft_code AS a_code,
        a.model,
-       (SELECT count(*)
+       (SELECT count(r.aircraft_code)
         FROM bookings.routes AS r
-        WHERE r.aircraft_code = a.aircraft_code) AS routes_count
+        WHERE r.aircraft_code = a.aircraft_code) AS num_routes
 FROM bookings.aircrafts AS a
-ORDER BY a.aircraft_code;
+GROUP BY 1, 2
+ORDER BY 3 DESC;
 ~~~
 
-**Фактическая структура плана для коррелированного подзапроса:**
-
-~~~text
-Sort (actual rows=9 loops=1)
-  -> Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
-       SubPlan 1
-         -> Aggregate (actual rows=1 loops=9)
-              -> Seq Scan on bookings.routes r
-                   Filter: (r.aircraft_code = a.aircraft_code)
-                   actual rows=79 loops=9
-Execution Time: 0.664 ms
-~~~
-
-Второй вариант — через соединение и группировку:
+Затем подзапрос заменяется внешним соединением:
 
 ~~~sql
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT a.aircraft_code,
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT a.aircraft_code AS a_code,
        a.model,
-       count(r.aircraft_code) AS routes_count
+       count(r.aircraft_code) AS num_routes
 FROM bookings.aircrafts AS a
-LEFT JOIN bookings.routes AS r USING (aircraft_code)
-GROUP BY a.aircraft_code, a.model
-ORDER BY a.aircraft_code;
+LEFT OUTER JOIN bookings.routes AS r
+    ON r.aircraft_code = a.aircraft_code
+GROUP BY 1, 2
+ORDER BY 3 DESC;
 ~~~
 
-**Фактическая структура плана для JOIN:**
+**Структура плана коррелированного подзапроса:**
 
 ~~~text
-Sort (actual rows=9 loops=1)
-  -> HashAggregate (actual rows=9 loops=1)
-       Group Key: a.aircraft_code
-       -> Hash Right Join (actual rows=711 loops=1)
-            Hash Cond: (r.aircraft_code = a.aircraft_code)
-            -> Seq Scan on bookings.routes r (actual rows=710 loops=1)
-            -> Hash
-                 -> Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
-Execution Time: 0.351 ms
+Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
+  SubPlan 1
+    -> Aggregate (actual rows=1 loops=9)
+         -> Seq Scan on bookings.routes r
+              Filter: (r.aircraft_code = a.aircraft_code)
+              actual rows=79 loops=9
+Execution Time: 0.616 ms
 ~~~
 
-Это структурные схемы планов выполнения. Точные cost, actual time, rows, buffers и выбор Hash Join / Nested Loop зависят от версии PostgreSQL, размера базы и статистики. Для своей среды эти показатели нужно получать командой EXPLAIN (ANALYZE, BUFFERS).
+**Структура плана варианта с LEFT JOIN:**
+
+~~~text
+HashAggregate (actual rows=9 loops=1)
+  Group Key: a.aircraft_code
+  -> Hash Right Join (actual rows=711 loops=1)
+       Hash Cond: (r.aircraft_code = a.aircraft_code)
+       -> Seq Scan on bookings.routes r (actual rows=710 loops=1)
+       -> Hash
+            -> Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
+Execution Time: 0.292 ms
+~~~
+
+LEFT JOIN необходим, чтобы в выборке остались и типы самолётов, которые не обслуживают ни одного маршрута: для них count(r.aircraft_code) вернёт 0. COUNT(*) здесь был бы неверен, так как для строки без совпадений он вернул бы 1.
 
 </details>
 
@@ -2078,17 +2076,29 @@ ORDER BY book_id;
 (1 row)
 ~~~
 
-### Запрос 4. Поиск фразы «полнотекстовый поиск»
+### Запрос 4. Поиск точной фразы «полнотекстовый поиск»
+
+Для поиска фразы с сохранением порядка и соседства слов используется phraseto_tsquery. plainto_tsquery в этом случае был бы менее точным: он проверяет наличие всех слов, но не требует их расположения рядом.
 
 ~~~sql
 SELECT book_id, book_description
 FROM homework.books
 WHERE ts_description @@
-      plainto_tsquery('russian', 'полнотекстовый поиск')
+      phraseto_tsquery('russian', 'полнотекстовый поиск')
 ORDER BY book_id;
+
+SELECT book_id,
+       ts_rank(ts_description,
+               phraseto_tsquery('russian', 'полнотекстовый поиск')) AS rank,
+       ts_headline('russian', book_description,
+                   phraseto_tsquery('russian', 'полнотекстовый поиск')) AS excerpt
+FROM homework.books
+WHERE ts_description @@
+      phraseto_tsquery('russian', 'полнотекстовый поиск')
+ORDER BY rank DESC, book_id;
 ~~~
 
-**Результат:**
+**Результат поиска фразы:**
 
 ~~~text
  book_id | book_description
@@ -2096,6 +2106,17 @@ ORDER BY book_id;
        3 | Полнотекстовый поиск позволяет находить документы по словам и формам слов.
 (1 row)
 ~~~
+
+**Результат ранжирования и подсветки:**
+
+~~~text
+ book_id |    rank    |                                         excerpt
+---------+------------+------------------------------------------------------------------------------------------
+       3 | 0.09910322 | <b>Полнотекстовый</b> <b>поиск</b> позволяет находить документы по словам и формам слов.
+(1 row)
+~~~
+
+
 
 </details>
 
