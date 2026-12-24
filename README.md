@@ -1255,9 +1255,11 @@ JOIN cities AS c2 ON c1.city <> c2.city;
 <details>
 <summary>🔽 Развернуть решение и результаты 🔽</summary>
 
-Все объекты имеют префикс hw_ и создаются в схеме homework, чтобы не изменять исходные таблицы учебной базы.
+Все действия выполняются над копиями в схеме homework, поэтому исходные таблицы bookings не изменяются.
 
 ### Упражнение 1. DEFAULT current_timestamp в журнале
+
+В журнале aircrafts_log столбец when_add должен заполняться автоматически в момент вставки. Поэтому DEFAULT current_timestamp задаётся в определении столбца, а в команде INSERT этот столбец опускается.
 
 ~~~sql
 CREATE SCHEMA IF NOT EXISTS homework;
@@ -1274,44 +1276,44 @@ CREATE TABLE homework.hw_aircrafts_log (
     aircraft_code char(3) NOT NULL,
     model text NOT NULL,
     range integer NOT NULL,
-    log_time timestamptz NOT NULL DEFAULT current_timestamp,
+    when_add timestamptz NOT NULL DEFAULT current_timestamp,
     operation text NOT NULL
 );
 
--- log_time намеренно не передаётся: применяется DEFAULT.
 INSERT INTO homework.hw_aircrafts_log
     (aircraft_code, model, range, operation)
 VALUES ('SU9', 'Sukhoi SuperJet-100', 3000, 'INSERT');
 
-SELECT * FROM homework.hw_aircrafts_log;
+SELECT aircraft_code, model, range, when_add, operation
+FROM homework.hw_aircrafts_log
+ORDER BY when_add;
 ~~~
 
-**Пример результата:**
+**Пример результата одного запуска:**
 
 ~~~text
- aircraft_code |        model        | range |           log_time            | operation
----------------+---------------------+-------+-------------------------------+----------
+ aircraft_code |        model        | range |           when_add            | operation
+---------------+---------------------+-------+-------------------------------+-----------
  SU9           | Sukhoi SuperJet-100 |  3000 | 2026-12-24 11:33:54.263358+00 | INSERT
 (1 row)
 ~~~
 
-Значение log_time добавляется сервером автоматически. Метка времени будет отличаться при каждом запуске.
+Значение when_add создаётся сервером автоматически. Метка времени будет отличаться при каждом запуске.
 
 ### Упражнение 2. INSERT ... RETURNING и CTE
 
-Таблица homework.hw_aircrafts_tmp была создана в упражнении 1 с той же структурой, что и bookings.aircrafts, но без строк. CTE передаёт возвращённые INSERT строки в журнал одним SQL-оператором.
+В CTE сначала копируются девять строк самолётов в пустую таблицу homework.hw_aircrafts_tmp. В RETURNING кроме исходных столбцов возвращаются текущее время и строка INSERT. Имена столбцов CTE указаны явно, поэтому SELECT * передаёт все пять значений в журнал.
 
 ~~~sql
-WITH inserted_aircraft AS (
+WITH inserted_aircraft
+    (aircraft_code, model, range, when_add, operation) AS (
     INSERT INTO homework.hw_aircrafts_tmp (aircraft_code, model, range)
     SELECT aircraft_code, model, range
     FROM bookings.aircrafts
     RETURNING aircraft_code, model, range,
-              current_timestamp AS log_time,
-              'INSERT'::text AS operation
+              current_timestamp, 'INSERT'::text
 )
 INSERT INTO homework.hw_aircrafts_log
-    (aircraft_code, model, range, log_time, operation)
 SELECT *
 FROM inserted_aircraft;
 
@@ -1330,9 +1332,11 @@ INSERT 0 9
 (1 row)
 ~~~
 
-Десять строк журнала состоят из одной записи упражнения 1 и девяти записей, созданных CTE.
+В журнале десять строк: одна от упражнения 1 и девять строк, добавленных через CTE. Ответ на вопрос в задании — SELECT * FROM inserted_aircraft, поскольку CTE возвращает все пять столбцов в порядке, соответствующем журналу.
 
 ### Упражнение 4. Обработка конфликта ON CONFLICT
+
+Для эксперимента используется копия таблицы seats. Повторно вставляется уже существующая комбинация aircraft_code и seat_no — составной первичный ключ должен обнаружить конфликт.
 
 ~~~sql
 DROP TABLE IF EXISTS homework.hw_seats_conflict;
@@ -1349,7 +1353,7 @@ INSERT INTO homework.hw_seats_conflict
 SELECT aircraft_code, seat_no, fare_conditions
 FROM bookings.seats;
 
--- Вариант 1: указание конфликтующих ключевых столбцов.
+-- Вариант 1: перечислить конфликтующие столбцы.
 INSERT INTO homework.hw_seats_conflict
     (aircraft_code, seat_no, fare_conditions)
 SELECT aircraft_code, seat_no, fare_conditions
@@ -1358,7 +1362,7 @@ ORDER BY aircraft_code, seat_no
 LIMIT 1
 ON CONFLICT (aircraft_code, seat_no) DO NOTHING;
 
--- Вариант 2: указание имени ограничения.
+-- Вариант 2: указать имя ограничения.
 INSERT INTO homework.hw_seats_conflict
     (aircraft_code, seat_no, fare_conditions)
 SELECT aircraft_code, seat_no, fare_conditions
@@ -1384,7 +1388,7 @@ INSERT 0 0
 (1 row)
 ~~~
 
-Обе повторные вставки игнорируются, поскольку выбранное место уже присутствует и конфликтует с составным первичным ключом.
+Обе повторные вставки игнорируются: строки с таким составным ключом уже существуют, и количество строк в копии не увеличивается.
 
 </details>
 
