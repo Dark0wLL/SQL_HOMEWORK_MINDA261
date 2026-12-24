@@ -51,22 +51,22 @@ SHOW datestyle;
 SET datestyle TO 'MDY';
 SELECT '05-18-2016'::date AS valid_mdy_date,
        '05-18-2016'::timestamp AS valid_mdy_timestamp;
-DO $
+DO $$
 BEGIN
     PERFORM '18-05-2016'::date;
     RAISE NOTICE 'The date was accepted with the current DateStyle.';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Expected date parse error with MDY: %', SQLERRM;
 END;
-$;
-DO $
+$$;
+DO $$
 BEGIN
     PERFORM '18-05-2016'::timestamp;
     RAISE NOTICE 'The timestamp was accepted with the current DateStyle.';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Expected timestamp parse error with MDY: %', SQLERRM;
 END;
-$;
+$$;
 SELECT '2016-05-18'::date AS unambiguous_iso_date,
        '2016-05-18 12:34:56'::timestamp AS unambiguous_iso_timestamp;
 SET datestyle TO 'Postgres, DMY';
