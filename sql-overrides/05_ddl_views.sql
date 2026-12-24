@@ -82,6 +82,8 @@ $$;
 SELECT * FROM homework.hw_progress ORDER BY record_book, subject, acad_year, term;
 
 -- Exercise 9: NOT NULL and CHECK for an empty student name.
+-- Drop the progress table first because it references the student table.
+DROP TABLE IF EXISTS homework.hw_progress CASCADE;
 DROP TABLE IF EXISTS homework.hw_students;
 CREATE TABLE homework.hw_students (
     record_book numeric(5) PRIMARY KEY,
