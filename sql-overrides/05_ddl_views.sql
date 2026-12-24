@@ -2,21 +2,40 @@
 SET search_path = bookings, public;
 CREATE SCHEMA IF NOT EXISTS homework;
 
--- Exercise 2: add a table-level rule for marks depending on the test form.
-DROP TABLE IF EXISTS homework.hw_progress;
-CREATE TABLE homework.hw_progress (
-    student_id integer NOT NULL,
-    course_code text NOT NULL,
-    mark integer NOT NULL,
-    CONSTRAINT hw_progress_mark_old_check
-        CHECK (mark IN (3, 4, 5)),
-    PRIMARY KEY (student_id, course_code)
+-- Exercise 2: table-level CHECK depending on the assessment form.
+DROP TABLE IF EXISTS homework.hw_progress CASCADE;
+DROP TABLE IF EXISTS homework.hw_students CASCADE;
+
+CREATE TABLE homework.hw_students (
+    record_book numeric(5) PRIMARY KEY,
+    name text NOT NULL,
+    doc_ser numeric(4),
+    doc_num numeric(6)
 );
 
--- Add the assessment form and the new table-level constraint.
-ALTER TABLE homework.hw_progress
-    ADD COLUMN test_form text NOT NULL DEFAULT 'экзамен';
+INSERT INTO homework.hw_students (record_book, name)
+VALUES (12300, 'Иванов Иван'),
+       (12301, 'Петров Петр'),
+       (12302, 'Сидоров Сидор');
 
+CREATE TABLE homework.hw_progress (
+    record_book numeric(5) NOT NULL
+        REFERENCES homework.hw_students(record_book),
+    subject text NOT NULL,
+    acad_year text NOT NULL,
+    term numeric(1) NOT NULL CHECK (term IN (1, 2)),
+    mark numeric(1) NOT NULL DEFAULT 5,
+    CONSTRAINT hw_progress_mark_old_check
+        CHECK (mark >= 3 AND mark <= 5),
+    PRIMARY KEY (record_book, subject, acad_year, term)
+);
+
+-- Add test_form. Mark is still restricted by the old mark-only constraint.
+ALTER TABLE homework.hw_progress
+    ADD COLUMN test_form text NOT NULL DEFAULT 'экзамен'
+    CHECK (test_form IN ('экзамен', 'зачет'));
+
+-- Add the requested table-level constraint: allowed mark depends on test_form.
 ALTER TABLE homework.hw_progress
     ADD CONSTRAINT hw_progress_mark_by_form CHECK (
         (test_form = 'экзамен' AND mark IN (3, 4, 5))
@@ -24,91 +43,103 @@ ALTER TABLE homework.hw_progress
         (test_form = 'зачет' AND mark IN (0, 1))
     );
 
--- A valid exam row is accepted.
+-- Valid exam row.
 INSERT INTO homework.hw_progress
-    (student_id, course_code, test_form, mark)
-VALUES (1, 'SQL', 'экзамен', 5);
+    (record_book, subject, acad_year, term, mark, test_form)
+VALUES (12300, 'Физика', '2024/2025', 1, 5, 'экзамен');
 
--- This valid credit row is rejected by the old mark-only constraint.
+-- A valid зачёт mark is rejected by the old mark-only CHECK.
 DO $$
 BEGIN
     INSERT INTO homework.hw_progress
-        (student_id, course_code, test_form, mark)
-    VALUES (2, 'SQL', 'зачет', 1);
+        (record_book, subject, acad_year, term, mark, test_form)
+    VALUES (12301, 'Физика', '2024/2025', 1, 1, 'зачет');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: the old mark-only CHECK rejects a credit mark.';
+    RAISE NOTICE 'Expected: old CHECK (3..5) rejects a valid зачёт mark.';
 END;
 $$;
 
--- Remove the old constraint; the new table-level constraint is sufficient.
+-- Remove the conflicting old constraint; the new table-level rule remains.
 ALTER TABLE homework.hw_progress
     DROP CONSTRAINT hw_progress_mark_old_check;
 
+-- The same valid зачёт row now succeeds.
 INSERT INTO homework.hw_progress
-    (student_id, course_code, test_form, mark)
-VALUES (2, 'SQL', 'зачет', 1);
+    (record_book, subject, acad_year, term, mark, test_form)
+VALUES (12301, 'Физика', '2024/2025', 1, 1, 'зачет');
 
+-- The new rule rejects an invalid grade for a зачёт.
 DO $$
 BEGIN
     INSERT INTO homework.hw_progress
-        (student_id, course_code, test_form, mark)
-    VALUES (3, 'SQL', 'зачет', 5);
+        (record_book, subject, acad_year, term, mark, test_form)
+    VALUES (12302, 'Физика', '2024/2025', 1, 5, 'зачет');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: the new table-level CHECK rejects mark=5 for a credit.';
+    RAISE NOTICE 'Expected: new CHECK rejects mark=5 for a зачёт.';
 END;
 $$;
 
-SELECT * FROM homework.hw_progress ORDER BY student_id;
+SELECT * FROM homework.hw_progress ORDER BY record_book, subject, acad_year, term;
 
--- Exercise 9: NOT NULL permits empty strings; CHECK rejects them.
-CREATE TEMP TABLE hw_students (
-    student_id integer PRIMARY KEY,
-    student_name text NOT NULL
+-- Exercise 9: NOT NULL and CHECK for an empty student name.
+DROP TABLE IF EXISTS homework.hw_students;
+CREATE TABLE homework.hw_students (
+    record_book numeric(5) PRIMARY KEY,
+    name text NOT NULL,
+    doc_ser numeric(4),
+    doc_num numeric(6)
 );
 
--- Empty string is not SQL NULL and is therefore accepted by NOT NULL.
-INSERT INTO hw_students VALUES (1, '');
-SELECT student_id, quote_nullable(student_name) AS student_name,
-       length(student_name) AS name_length
-FROM hw_students;
+-- An empty string is not SQL NULL: NOT NULL alone allows this INSERT.
+INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+VALUES (12300, '', 0402, 543281);
 
--- Clear the demonstration row, then add the exact CHECK suggested in the book.
-DELETE FROM hw_students;
-ALTER TABLE hw_students
-    ADD CONSTRAINT hw_students_nonempty_name
-    CHECK (student_name <> '');
+SELECT record_book, quote_nullable(name) AS name, length(name) AS name_length
+FROM homework.hw_students;
+
+-- Add the exact CHECK suggested by the textbook.
+DELETE FROM homework.hw_students;
+ALTER TABLE homework.hw_students
+    ADD CONSTRAINT hw_students_name_nonempty CHECK (name <> '');
 
 DO $$
 BEGIN
-    INSERT INTO hw_students VALUES (2, '');
+    INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+    VALUES (12300, '', 0402, 543281);
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK (student_name <> '''') rejected an empty string.';
+    RAISE NOTICE 'Expected: CHECK (name <> '''') rejects an empty string.';
 END;
 $$;
 
--- A one- or two-space string still has nonzero length and passes the first CHECK.
-INSERT INTO hw_students VALUES (3, ' ');
-INSERT INTO hw_students VALUES (4, '  ');
-SELECT student_id, quote_nullable(student_name) AS student_name,
-       length(student_name) AS name_length
-FROM hw_students
-ORDER BY student_id;
+-- The book asks to try one and two spaces. These are not empty strings.
+INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+VALUES (12346, ' ', 0406, 112233),
+       (12347, '  ', 0407, 112234);
 
--- After clearing the spaces, add a stricter trim-based check.
-DELETE FROM hw_students;
-ALTER TABLE hw_students
-    ADD CONSTRAINT hw_students_nonblank_name
-    CHECK (btrim(student_name) <> '');
+SELECT record_book, quote_nullable(name) AS name, length(name) AS name_length
+FROM homework.hw_students
+ORDER BY record_book;
 
-INSERT INTO hw_students VALUES (5, 'Анна');
+-- Optional stricter design: reject whitespace-only values as well.
+DELETE FROM homework.hw_students;
+ALTER TABLE homework.hw_students
+    ADD CONSTRAINT hw_students_name_nonblank CHECK (btrim(name) <> '');
+
+INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+VALUES (12348, 'Анна', 0408, 112235);
+
 DO $$
 BEGIN
-    INSERT INTO hw_students VALUES (6, '   ');
+    INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+    VALUES (12349, '   ', 0409, 112236);
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: btrim CHECK rejected whitespace-only text.';
+    RAISE NOTICE 'Expected: btrim CHECK rejects whitespace-only text.';
 END;
 $$;
-SELECT * FROM hw_students ORDER BY student_id;
+
+SELECT record_book, quote_nullable(name) AS name, length(name) AS name_length
+FROM homework.hw_students
+ORDER BY record_book;
 
 -- Exercise 17: views expose appropriate logical subsets of information.
 CREATE OR REPLACE VIEW homework.hw_pilot_flight_schedule AS
