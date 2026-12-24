@@ -1272,11 +1272,16 @@ SELECT aircraft_code, model, range
 FROM bookings.aircrafts
 WITH NO DATA;
 
+ALTER TABLE homework.hw_aircrafts_tmp
+    ADD PRIMARY KEY (aircraft_code);
+ALTER TABLE homework.hw_aircrafts_tmp
+    ADD UNIQUE (model);
+
 CREATE TABLE homework.hw_aircrafts_log (
     aircraft_code char(3) NOT NULL,
     model text NOT NULL,
     range integer NOT NULL,
-    when_add timestamptz NOT NULL DEFAULT current_timestamp,
+    when_add timestamp NOT NULL DEFAULT current_timestamp,
     operation text NOT NULL
 );
 
@@ -1294,7 +1299,7 @@ ORDER BY when_add;
 ~~~text
  aircraft_code |        model        | range |           when_add            | operation
 ---------------+---------------------+-------+-------------------------------+-----------
- SU9           | Sukhoi SuperJet-100 |  3000 | 2026-12-24 11:33:54.263358+00 | INSERT
+ SU9           | Sukhoi SuperJet-100 |  3000 | 2026-12-24 11:33:54.263358    | INSERT
 (1 row)
 ~~~
 
@@ -1302,20 +1307,22 @@ ORDER BY when_add;
 
 ### Упражнение 2. INSERT ... RETURNING и CTE
 
-В CTE сначала копируются девять строк самолётов в пустую таблицу homework.hw_aircrafts_tmp. В RETURNING кроме исходных столбцов возвращаются текущее время и строка INSERT. Имена столбцов CTE указаны явно, поэтому SELECT * передаёт все пять значений в журнал.
+В CTE сначала копируются девять строк самолётов в пустую таблицу homework.hw_aircrafts_tmp. RETURNING * возвращает все вставленные атрибуты самолёта во внешний запрос. Внешний SELECT добавляет время операции и её название, после чего записывает пять полей в журнал.
 
 ~~~sql
-WITH inserted_aircraft
-    (aircraft_code, model, range, when_add, operation) AS (
-    INSERT INTO homework.hw_aircrafts_tmp (aircraft_code, model, range)
+WITH add_row AS (
+    INSERT INTO homework.hw_aircrafts_tmp
     SELECT aircraft_code, model, range
     FROM bookings.aircrafts
-    RETURNING aircraft_code, model, range,
-              current_timestamp, 'INSERT'::text
+    RETURNING *
 )
 INSERT INTO homework.hw_aircrafts_log
-SELECT *
-FROM inserted_aircraft;
+SELECT add_row.aircraft_code,
+       add_row.model,
+       add_row.range,
+       current_timestamp,
+       'INSERT'
+FROM add_row;
 
 SELECT count(*) AS logged_rows
 FROM homework.hw_aircrafts_log;
@@ -1332,7 +1339,7 @@ INSERT 0 9
 (1 row)
 ~~~
 
-В журнале десять строк: одна от упражнения 1 и девять строк, добавленных через CTE. Ответ на вопрос в задании — SELECT * FROM inserted_aircraft, поскольку CTE возвращает все пять столбцов в порядке, соответствующем журналу.
+В журнале десять строк: одна от упражнения 1 и девять строк, добавленных через CTE. Внешний SELECT выбирает поля из CTE и дополняет их временем и типом операции.
 
 ### Упражнение 4. Обработка конфликта ON CONFLICT
 
