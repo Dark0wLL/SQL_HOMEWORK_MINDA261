@@ -659,55 +659,57 @@ SELECT * FROM homework.hw_progress ORDER BY student_id;
 
 ### Упражнение 9. NOT NULL и пустая строка
 
-NOT NULL запрещает только SQL-значение NULL. Пустая строка '' — это текстовое значение нулевой длины, поэтому она допустима. Сначала добавим ограничение CHECK (student_name <> ''); затем проверим, почему одного его недостаточно для строк из пробелов, и усилим проверку через btrim.
+NOT NULL запрещает только SQL-значение NULL. Пустая строка '' — это текстовое значение нулевой длины, поэтому она допустима. Сначала добавим ограничение CHECK (student_name <> ''); затем проверим, почему одного его недостаточно для строк из пробелов, и усилим проверку через trim.
 
 ~~~sql
-CREATE TEMP TABLE hw_students_nn (
+CREATE TEMP TABLE hw_students (
     student_id integer PRIMARY KEY,
     student_name text NOT NULL
 );
-INSERT INTO hw_students_nn VALUES (1, '');
+
+-- Пустая строка не является NULL.
+INSERT INTO hw_students VALUES (1, '');
 SELECT student_id, quote_nullable(student_name) AS student_name,
        length(student_name) AS name_length
-FROM hw_students_nn;
+FROM hw_students;
 
-CREATE TEMP TABLE hw_students_nonempty (
-    student_id integer PRIMARY KEY,
-    student_name text NOT NULL CHECK (student_name <> '')
-);
-INSERT INTO hw_students_nonempty VALUES (1, 'Анна');
+-- Удаляем демонстрационную строку и добавляем CHECK из задания.
+DELETE FROM hw_students;
+ALTER TABLE hw_students
+    ADD CONSTRAINT hw_students_nonempty_name
+    CHECK (student_name <> '');
 
 DO $$
 BEGIN
-    INSERT INTO hw_students_nonempty VALUES (2, '');
+    INSERT INTO hw_students VALUES (2, '');
 EXCEPTION WHEN check_violation THEN
     RAISE NOTICE 'Ожидаемо: CHECK отклонил пустую строку.';
 END;
 $$;
 
--- Один пробел не равен пустой строке, поэтому эта вставка проходит.
-INSERT INTO hw_students_nonempty VALUES (3, ' ');
+-- Один и два пробела имеют ненулевую длину и проходят первый CHECK.
+INSERT INTO hw_students VALUES (3, ' ');
+INSERT INTO hw_students VALUES (4, '  ');
 SELECT student_id, quote_nullable(student_name) AS student_name,
        length(student_name) AS name_length
-FROM hw_students_nonempty
+FROM hw_students
 ORDER BY student_id;
 
--- Чтобы запрещать также строки из пробелов, используем btrim.
-CREATE TEMP TABLE hw_students_nonblank (
-    student_id integer PRIMARY KEY,
-    student_name text NOT NULL CHECK (btrim(student_name) <> '')
-);
-INSERT INTO hw_students_nonblank VALUES (1, 'Анна');
+-- Очищаем строки из пробелов и добавляем более строгую проверку.
+DELETE FROM hw_students;
+ALTER TABLE hw_students
+    ADD CONSTRAINT hw_students_nonblank_name
+    CHECK (btrim(student_name) <> '');
 
+INSERT INTO hw_students VALUES (5, 'Анна');
 DO $$
 BEGIN
-    INSERT INTO hw_students_nonblank VALUES (2, '   ');
+    INSERT INTO hw_students VALUES (6, '   ');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Ожидаемо: CHECK с btrim отклонил строку из пробелов.';
+    RAISE NOTICE 'Ожидаемо: btrim CHECK отклонил строку из пробелов.';
 END;
 $$;
-
-SELECT * FROM hw_students_nonblank ORDER BY student_id;
+SELECT * FROM hw_students ORDER BY student_id;
 ~~~
 
 **Результат проверки NOT NULL:**
@@ -719,7 +721,7 @@ SELECT * FROM hw_students_nonblank ORDER BY student_id;
 (1 row)
 ~~~
 
-**После CHECK (student_name <> '')** пустая строка отклоняется, но одна строка-пробел проходит и имеет длину 1. После дополнительного CHECK (btrim(student_name) <> '') строка из пробелов также отклоняется.
+**После CHECK (student_name <> '')** пустая строка отклоняется, но строки из одного и двух пробелов проходят и имеют длину 1 и 2. После добавления CHECK (btrim(student_name) <> '') строка из пробелов также отклоняется.
 
 ### Упражнение 17. Представления для разных групп пользователей
 
