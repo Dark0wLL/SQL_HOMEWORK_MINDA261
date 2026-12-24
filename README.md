@@ -635,39 +635,69 @@ NOTICE:  Ожидаемо: CHECK запретил недопустимую оц�
 
 ### Упражнение 9. NOT NULL и пустая строка
 
+Сначала проверяется именно ограничение NOT NULL: пустая строка не является NULL, поэтому такая вставка успешна. Затем добавляется отдельный CHECK, который запрещает пустые и состоящие только из пробелов значения.
+
 ~~~sql
-CREATE TABLE homework.hw_students (
+CREATE TEMP TABLE hw_students_nn (
+    student_id integer PRIMARY KEY,
+    student_name text NOT NULL
+);
+
+INSERT INTO hw_students_nn VALUES (1, '');
+SELECT student_id, quote_nullable(student_name) AS student_name,
+       length(student_name) AS name_length
+FROM hw_students_nn;
+
+CREATE TEMP TABLE hw_students_nonblank (
     student_id integer PRIMARY KEY,
     student_name text NOT NULL CHECK (btrim(student_name) <> '')
 );
 
-INSERT INTO homework.hw_students VALUES (1, 'Анна');
+INSERT INTO hw_students_nonblank VALUES (1, 'Анна');
 
 DO $$
 BEGIN
-    INSERT INTO homework.hw_students VALUES (2, '   ');
+    INSERT INTO hw_students_nonblank VALUES (2, '');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Ожидаемо: CHECK запрещает пустое имя или пробелы.';
+    RAISE NOTICE 'Ожидаемо: CHECK запретил пустую строку.';
 END;
 $$;
 
-SELECT * FROM homework.hw_students;
+DO $$
+BEGIN
+    INSERT INTO hw_students_nonblank VALUES (3, '   ');
+EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'Ожидаемо: CHECK запретил строку из пробелов.';
+END;
+$$;
+
+SELECT * FROM hw_students_nonblank ORDER BY student_id;
 ~~~
 
-**Результат:**
+**Результат проверки NOT NULL:**
 
 ~~~text
+ student_id | student_name | name_length
+------------+--------------+------------
+          1 | ''           |           0
+(1 row)
+~~~
+
+**Результат после дополнительного CHECK:**
+
+~~~text
+NOTICE: Ожидаемо: CHECK запретил пустую строку.
+NOTICE: Ожидаемо: CHECK запретил строку из пробелов.
+
  student_id | student_name
 ------------+--------------
           1 | Анна
 (1 row)
 ~~~
 
-Строка из пробелов не вставляется: NOT NULL запрещает NULL, а CHECK дополнительно запрещает пустое имя после btrim.
-
 ### Упражнение 17. Представления для разных групп пользователей
 
-В решении создаются четыре представления для разных ролей. В них используются разные столбцы и срезы информации.
+Созданы представления для разных групп: пилотов, диспетчеров, пассажиров и кассиров. Дополнительно приведены явные примеры вертикального представления (выбирается часть столбцов) и горизонтального представления (выбирается часть строк).
 
 ~~~sql
 CREATE OR REPLACE VIEW homework.hw_pilot_flight_schedule AS
@@ -694,49 +724,47 @@ FROM bookings.bookings AS b
 LEFT JOIN bookings.tickets AS t USING (book_ref)
 GROUP BY b.book_ref, b.book_date, b.total_amount;
 
+-- Вертикальное представление: только нужные столбцы аэропорта.
+CREATE OR REPLACE VIEW homework.hw_airport_names AS
+SELECT airport_code, airport_name, city
+FROM bookings.airports;
+
+-- Горизонтальное представление: только аэропорты двух городов.
+CREATE OR REPLACE VIEW homework.hw_siberian_airports AS
+SELECT *
+FROM bookings.airports
+WHERE city IN ('Новосибирск', 'Кемерово');
+
 SELECT table_name
 FROM information_schema.views
 WHERE table_schema = 'homework'
   AND table_name LIKE 'hw_%'
 ORDER BY table_name;
 
--- Check the contents of every view with a small deterministic sample.
+-- Проверяем представления выборочными запросами.
 SELECT * FROM homework.hw_pilot_flight_schedule ORDER BY flight_id LIMIT 1;
 SELECT * FROM homework.hw_dispatcher_flight_status ORDER BY flight_id LIMIT 1;
 SELECT * FROM homework.hw_passenger_ticket_info ORDER BY ticket_no, flight_id LIMIT 1;
 SELECT * FROM homework.hw_cashier_booking_summary ORDER BY book_ref LIMIT 1;
+SELECT * FROM homework.hw_airport_names ORDER BY airport_code LIMIT 1;
+SELECT * FROM homework.hw_siberian_airports ORDER BY airport_code LIMIT 1;
 ~~~
 
-**Результат проверки созданных представлений:**
+**Результат проверки структуры:** созданы шесть представлений — четыре для логических групп и два, наглядно демонстрирующих вертикальную и горизонтальную проекции.
 
-~~~text
-          table_name
---------------------------------
- hw_cashier_booking_summary
- hw_dispatcher_flight_status
- hw_passenger_ticket_info
- hw_pilot_flight_schedule
-(4 rows)
-~~~
-
-Представление само по себе не изолирует строки по вошедшему пассажиру. Для реального ограничения доступа к строкам нужны RLS и права на роли.
+Один VIEW сам по себе не ограничивает доступ конкретного пассажира к его строкам. Для реальной изоляции данных дополнительно требуются роли и права, а для фильтрации строк по пользователю — например, Row-Level Security.
 
 ### Упражнение 18. JSONB в таблице самолётов
 
-Для безопасного эксперимента используется копия таблицы aircrafts: исходные данные учебной базы не изменяются. В копии создаётся JSONB-столбец, задаётся проверка, что в нём хранится JSON-объект, и записываются характеристики Airbus A320-200.
+В учебнике новый столбец добавляется непосредственно в bookings.aircrafts. Чтобы исходная учебная база осталась неизменной после демонстрации, изменение выполняется внутри транзакции и затем отменяется.
 
 ~~~sql
-DROP TABLE IF EXISTS homework.hw_aircrafts_json;
-CREATE TABLE homework.hw_aircrafts_json AS
-SELECT aircraft_code, model, range, '{}'::jsonb AS specifications
-FROM bookings.aircrafts;
+BEGIN;
 
-ALTER TABLE homework.hw_aircrafts_json
-    ALTER COLUMN specifications SET NOT NULL,
-    ADD CONSTRAINT hw_aircrafts_spec_object
-    CHECK (jsonb_typeof(specifications) = 'object');
+ALTER TABLE bookings.aircrafts
+    ADD COLUMN IF NOT EXISTS specifications jsonb;
 
-UPDATE homework.hw_aircrafts_json
+UPDATE bookings.aircrafts
 SET specifications = '{
     "crew": 2,
     "engines": {"type": "IAE V2500", "num": 2}
@@ -744,21 +772,25 @@ SET specifications = '{
 WHERE aircraft_code = '320';
 
 SELECT model, specifications
-FROM homework.hw_aircrafts_json
+FROM bookings.aircrafts
 WHERE aircraft_code = '320';
 
 SELECT model, specifications -> 'engines' AS engines
-FROM homework.hw_aircrafts_json
+FROM bookings.aircrafts
 WHERE aircraft_code = '320';
 
 SELECT model, specifications #> '{engines, type}' AS engine_type
-FROM homework.hw_aircrafts_json
+FROM bookings.aircrafts
 WHERE aircraft_code = '320';
+
+ROLLBACK;
 ~~~
 
 **Результат:**
 
 ~~~text
+UPDATE 1
+
       model      |                     specifications
 -----------------+---------------------------------------------------------
  Airbus A320-200 | {"crew": 2, "engines": {"num": 2, "type": "IAE V2500"}}
@@ -773,6 +805,8 @@ WHERE aircraft_code = '320';
 -----------------+-------------
  Airbus A320-200 | "IAE V2500"
 (1 row)
+
+ROLLBACK
 ~~~
 
 В JSONB объекте можно обратиться к вложенному объекту оператором ->, а к элементу по пути — оператором #>.</details>
