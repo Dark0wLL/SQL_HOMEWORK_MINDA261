@@ -43,8 +43,13 @@ jobs:
       - name: Restore project files
         run: |
           bash download_and_unpack.sh
-          test -f sql-course-homework/sql/03_table_operations.sql
-          echo "Project archive restored."
+          echo "Extracted project files:"
+          find . -maxdepth 5 -type f | sort | head -n 100
+          PROJECT_SQL="$(find "$GITHUB_WORKSPACE" -type f -path '*/sql/03_table_operations.sql' -print -quit)"
+          test -n "$PROJECT_SQL"
+          PROJECT_DIR="${PROJECT_SQL%/sql/03_table_operations.sql}"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project directory: $PROJECT_DIR"
 
       - name: Restore the course demo database (2016-10-13, small)
         run: |
@@ -68,7 +73,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd sql-course-homework
+          cd "$PROJECT_DIR"
           LOG="$GITHUB_WORKSPACE/postgres-validation.log"
           : > "$LOG"
           run_sql() {
