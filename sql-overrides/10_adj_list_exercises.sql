@@ -55,6 +55,11 @@ ROLLBACK;
 -- Exercise 14: traverse from employee 6 upward to the root.
 SELECT * FROM up_tree_traversal(6);
 
+-- The second function returns SETOF record, so declare the output column types.
+SELECT *
+FROM up_tree_traversal2(6)
+AS t(emp_nbr integer, boss_emp_nbr integer);
+
 -- Exercise 15: remove Zahар and then Anna, preserving the resulting tree.
 SELECT delete_subtree(
     (SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар')
