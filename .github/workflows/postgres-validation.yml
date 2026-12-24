@@ -1,0 +1,195 @@
+name: PostgreSQL homework validation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client and archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client unzip xz-utils
+
+      - name: Restore project files
+        run: |
+          bash download_and_unpack.sh
+          test -f sql-course-homework/sql/03_table_operations.sql
+          echo "Project archive restored."
+
+      - name: Restore the course demo database (2016-10-13, small)
+        run: |
+          mkdir -p "$RUNNER_TEMP/demo"
+          curl --retry 5 --retry-delay 2 --fail --location \
+            https://edu.postgrespro.ru/demo-small-20161013.zip \
+            -o "$RUNNER_TEMP/demo-small-20161013.zip"
+          unzip -o "$RUNNER_TEMP/demo-small-20161013.zip" -d "$RUNNER_TEMP/demo"
+          DUMP="$(find "$RUNNER_TEMP/demo" -type f -iname '*.sql' | head -n 1)"
+          test -n "$DUMP"
+          echo "Restoring: $DUMP"
+          psql -X -v ON_ERROR_STOP=1 -d postgres -f "$DUMP"
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c \
+            "ALTER DATABASE demo SET search_path = bookings, public;"
+          psql -X -v ON_ERROR_STOP=1 -d demo -c \
+            "SELECT current_setting('server_version') AS postgres_version,
+                    count(*) AS aircraft_count
+             FROM bookings.aircrafts;"
+
+      - name: Execute homework SQL files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd sql-course-homework
+          LOG="$GITHUB_WORKSPACE/postgres-validation.log"
+          : > "$LOG"
+          run_sql() {
+            local file="$1"
+            {
+              echo
+              echo "==================== $file ===================="
+              psql -X -v ON_ERROR_STOP=1 -d demo -f "$file"
+            } 2>&1 | tee -a "$LOG"
+          }
+          run_sql sql/01_theory_examples.sql
+          run_sql sql/03_table_operations.sql
+          run_sql sql/04_data_types.sql
+          run_sql sql/05_ddl_views.sql
+          run_sql sql/06_queries.sql
+          run_sql sql/07_dml_cte_conflict.sql
+          run_sql sql/08_indexes.sql
+          run_sql sql/10_query_plans.sql
+          run_sql sql/10_server_side.sql
+          run_sql sql/11_full_text_search.sql
+
+          echo >> "$LOG"
+          echo "==================== optional/clientrental ====================" >> "$LOG"
+          psql -X -v ON_ERROR_STOP=1 -d demo -f optional/clientrental/01_schema.sql 2>&1 | tee -a "$LOG"
+          psql -X -v ON_ERROR_STOP=1 -d demo -f optional/clientrental/02_data.sql 2>&1 | tee -a "$LOG"
+          psql -X -v ON_ERROR_STOP=1 -d demo -f optional/clientrental/03_queries.sql 2>&1 | tee -a "$LOG"
+
+      - name: Execute two-session transaction exercises
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd sql-course-homework
+          LOG="$GITHUB_WORKSPACE/postgres-validation.log"
+          seed_tx() {
+            psql -X -v ON_ERROR_STOP=1 -d demo -c "
+              CREATE SCHEMA IF NOT EXISTS homework;
+              DROP TABLE IF EXISTS homework.hw_aircrafts_tx;
+              CREATE TABLE homework.hw_aircrafts_tx AS
+              SELECT aircraft_code, model, range
+              FROM bookings.aircrafts
+              WHERE aircraft_code IN ('CN1','CR2');
+              ALTER TABLE homework.hw_aircrafts_tx
+                ADD PRIMARY KEY (aircraft_code);
+              SELECT * FROM homework.hw_aircrafts_tx ORDER BY aircraft_code;"
+          }
+          concurrent_case() {
+            local finish="$1"
+            local label="$2"
+            echo "==================== $label ====================" | tee -a "$LOG"
+            { cat sql/09_transactions/session1_update_delete.sql; echo "SELECT pg_sleep(3); $finish"; } \
+              | psql -X -v ON_ERROR_STOP=1 -d demo > "$RUNNER_TEMP/session1.log" 2>&1 &
+            local p1=$!
+            sleep 1
+            { cat sql/09_transactions/session2_delete.sql; echo "COMMIT;"; } \
+              | psql -X -v ON_ERROR_STOP=1 -d demo 2>&1 | tee -a "$LOG"
+            wait "$p1"
+            cat "$RUNNER_TEMP/session1.log" | tee -a "$LOG"
+            psql -X -v ON_ERROR_STOP=1 -d demo -c \
+              "SELECT aircraft_code, range FROM homework.hw_aircrafts_tx ORDER BY aircraft_code;" \
+              2>&1 | tee -a "$LOG"
+          }
+
+          seed_tx
+          concurrent_case "COMMIT;" "DZ8 exercise 2 — session 1 COMMIT"
+
+          seed_tx
+          concurrent_case "ROLLBACK;" "DZ8 exercise 2 — session 1 ROLLBACK"
+
+          echo "==================== DZ8 exercise 3 — competing UPDATEs ====================" | tee -a "$LOG"
+          psql -X -v ON_ERROR_STOP=1 -d demo -c "
+            DROP TABLE IF EXISTS homework.hw_aircrafts_tx;
+            CREATE TABLE homework.hw_aircrafts_tx AS
+            SELECT aircraft_code, model, range
+            FROM bookings.aircrafts WHERE aircraft_code = 'CR2';
+            ALTER TABLE homework.hw_aircrafts_tx ADD PRIMARY KEY (aircraft_code);"
+          { cat sql/09_transactions/session1_update_same_row.sql; echo "SELECT pg_sleep(3); COMMIT;"; } \
+            | psql -X -v ON_ERROR_STOP=1 -d demo > "$RUNNER_TEMP/session1-update.log" 2>&1 &
+          p1=$!
+          sleep 1
+          { cat sql/09_transactions/session2_update_same_row.sql; echo "COMMIT;"; } \
+            | psql -X -v ON_ERROR_STOP=1 -d demo 2>&1 | tee -a "$LOG"
+          wait "$p1"
+          cat "$RUNNER_TEMP/session1-update.log" | tee -a "$LOG"
+          psql -X -v ON_ERROR_STOP=1 -d demo -c \
+            "SELECT aircraft_code, range FROM homework.hw_aircrafts_tx ORDER BY aircraft_code;" \
+            2>&1 | tee -a "$LOG"
+
+      - name: Execute the course adjacency-list source, when available
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$GITHUB_WORKSPACE/postgres-validation.log"
+          mkdir -p "$RUNNER_TEMP/server-side"
+          if curl --retry 2 --fail --location \
+              https://www.morgunov.org/docs/inf_sys_admin_prg.tgz \
+              -o "$RUNNER_TEMP/server-side/inf_sys_admin_prg.tgz"; then
+            tar -xzf "$RUNNER_TEMP/server-side/inf_sys_admin_prg.tgz" \
+              -C "$RUNNER_TEMP/server-side"
+            ADJ="$(find "$RUNNER_TEMP/server-side" -type f -name adj_list.sql | grep -i 'utf-8' | head -n 1 || true)"
+            if [ -z "$ADJ" ]; then
+              ADJ="$(find "$RUNNER_TEMP/server-side" -type f -name adj_list.sql | head -n 1)"
+            fi
+            if [ -n "$ADJ" ]; then
+              createdb ais
+              {
+                echo
+                echo "==================== official adj_list.sql: $ADJ ===================="
+                psql -X -v ON_ERROR_STOP=1 -d ais -f "$ADJ"
+              } 2>&1 | tee -a "$LOG"
+              echo "adj_list.sql: executed successfully" | tee -a "$LOG"
+            else
+              echo "adj_list.sql was not found in the downloaded archive." | tee -a "$LOG"
+            fi
+          else
+            echo "Could not download inf_sys_admin_prg.tgz; official adj_list.sql was not executed." | tee -a "$LOG"
+          fi
+
+      - name: Upload SQL execution transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-validation-transcript
+          path: postgres-validation.log
+          if-no-files-found: warn
