@@ -1459,7 +1459,7 @@ ORDER BY aircraft_code;
 
 **Важно:** дополнительный пример не заменяет обязательное выполнение исходного `adj_list.sql`.
 
-Файлы: `sql/10_server_side.sql`, `docs/DZ10_SERVER_SIDE.md`.
+Файлы: `sql/10_adj_list_exercises.sql` (упражнения 12–17 после загрузки `adj_list.sql` в `ais`), `sql/10_cursor_demo.sql` (упражнение 18 в базе `demo`), `sql/10_server_side.sql` (дополнительная лабораторная работа), `docs/DZ10_SERVER_SIDE.md`.
 
 ### SQL-запрос и результат выполнения
 
