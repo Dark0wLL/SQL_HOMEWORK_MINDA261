@@ -114,13 +114,13 @@ CREATE TEMP TABLE pilots_2d_hw (
 );
 INSERT INTO pilots_2d_hw VALUES
 ('Ivan',  '{1,3,5,6,7}'::integer[],
- '{ {"sausage","pasta","coffee"}, {"cutlet","porridge","coffee"}, {"sausage","porridge","coffee"}, {"cutlet","porridge","tea"} }'::text[][]),
+ '{ {"сосиска","макароны","кофе"}, {"котлета","каша","кофе"}, {"сосиска","каша","кофе"}, {"котлета","каша","чай"} }'::text[][]),
 ('Petr',  '{1,2,5,7}'::integer[],
- '{ {"cutlet","porridge","coffee"}, {"sausage","pasta","tea"}, {"cutlet","porridge","tea"}, {"sausage","porridge","coffee"} }'::text[][]),
+ '{ {"котлета","каша","кофе"}, {"сосиска","макароны","чай"}, {"котлета","каша","чай"}, {"сосиска","каша","кофе"} }'::text[][]),
 ('Pavel', '{2,5}'::integer[],
- '{ {"sausage","porridge","coffee"}, {"cutlet","pasta","tea"}, {"sausage","pasta","coffee"}, {"cutlet","porridge","tea"} }'::text[][]),
+ '{ {"сосиска","каша","кофе"}, {"котлета","макароны","чай"}, {"сосиска","макароны","кофе"}, {"котлета","каша","чай"} }'::text[][]),
 ('Boris', '{3,5,6}'::integer[],
- '{ {"cutlet","porridge","tea"}, {"sausage","pasta","coffee"}, {"cutlet","porridge","coffee"}, {"sausage","porridge","tea"} }'::text[][]);
+ '{ {"котлета","каша","чай"}, {"сосиска","макароны","кофе"}, {"котлета","каша","кофе"}, {"сосиска","каша","чай"} }'::text[][]);
 
 SELECT pilot_name, schedule,
        meal[1][1] AS meal_day1,
@@ -131,7 +131,7 @@ FROM pilots_2d_hw
 ORDER BY pilot_name;
 
 UPDATE pilots_2d_hw
-SET meal[1][1] = 'yogurt'
+SET meal[1][1] = 'йогурт'
 WHERE pilot_name = 'Ivan';
 
 SELECT pilot_name, meal
