@@ -1976,8 +1976,8 @@ ORDER BY level1, level2, level3, level4, level5;
 ~~~text
  level1 | level2 | level3  | level4 | level5
 --------+--------+---------+--------+--------
- Иван   | Ирина  | Николай | NULL   | NULL
  Иван   | Ирина  | Андрей  | NULL   | NULL
+ Иван   | Ирина  | Николай | NULL   | NULL
  Иван   | Петр   | NULL    | NULL   | NULL
 (3 rows)
 ~~~
