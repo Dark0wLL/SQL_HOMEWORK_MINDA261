@@ -738,6 +738,37 @@ ORDER BY city;
 
 **Результат:** возвращается список городов, для которых нет маршрута из Москвы. Точный список и число строк зависят от состава таблицы routes в выбранной версии demo.
 
+### **Упражнение 22. Города, в которых больше одного аэропорта**
+
+В подзапросе достаточно вывести только `city`: агрегат `count(*)` нужен для условия `HAVING`, а не для результирующего списка.
+
+```sql
+SELECT aa.city, aa.airport_code, aa.airport_name
+FROM (
+    SELECT city
+    FROM bookings.airports
+    GROUP BY city
+    HAVING count(*) > 1
+) AS cities
+JOIN bookings.airports AS aa USING (city)
+ORDER BY aa.city, aa.airport_name;
+```
+
+**Результат на полной демобазе из примера курса:**
+
+```text
+   city      | airport_code |      airport_name
+-------------+--------------+------------------------
+ Москва      | DME          | Домодедово
+ Москва      | SVO          | Шереметьево
+ Москва      | VKO          | Внуково
+ Ульяновск   | ULV          | Баратаевка
+ Ульяновск   | ULV          | Ульяновск-Восточный
+(5 rows)
+```
+
+На `demo-small` число строк может отличаться.
+
 **Упражнение 23. Количество упорядоченных пар городов**
 
 ```sql
@@ -807,19 +838,37 @@ FROM homework.hw_aircrafts_log;
 
 **Упражнение 2. INSERT ... RETURNING и CTE**
 
+В `RETURNING` можно перечислить столбцы и выражения, а затем передать их во внешний `INSERT` через CTE:
+
+```sql
+WITH add_row AS (
+    INSERT INTO homework.hw_aircrafts_tmp
+    SELECT aircraft_code, model, range
+    FROM bookings.aircrafts
+    RETURNING aircraft_code, model, range,
+              current_timestamp AS log_timestamp,
+              'INSERT'::text AS operation
+)
+INSERT INTO homework.hw_aircrafts_log
+    (aircraft_code, model, range, log_timestamp, operation)
+SELECT aircraft_code, model, range, log_timestamp, operation
+FROM add_row;
+```
+
+**Результат при девяти самолётах в `bookings.aircrafts`:**
+
+```text
+INSERT 0 9
+```
+
+Проверка записей журнала:
+
 ```sql
 SELECT count(*) AS logged_rows
 FROM homework.hw_aircrafts_log;
 ```
 
-**Результат в данном сценарии:** одна исходная строка журнала плюс девять вставленных самолётов.
-
-```text
- logged_rows
--------------
-          10
-(1 row)
-```
+Если журнал перед опытом пуст, результат проверки — 9. Если в нём осталась строка от предыдущего упражнения, количество будет 10.
 
 **Упражнение 4. ON CONFLICT**
 
@@ -1166,7 +1215,226 @@ iconv -f koi8-r -t utf-8 adj_list.sql > adj_list_utf8.sql
 # При необходимости вместо koi8-r попробуйте cp1251.
 ```
 
-### **Дополнительная демонстрация**
+### ### **Обязательные упражнения 12–18 по пособию «Администрирование информационных систем»**
+
+Эти запросы выполняются после загрузки `adj_list.sql` в базу `ais`. Таблицы и функции (`personnel`, `personnel_org_chart`, `create_paths`, `org_chart`, `tree_test()`, `up_tree_traversal()`, `delete_subtree()` и др.) создаёт исходный файл пособия.
+
+### **Упражнение 12. Просмотр таблиц и представлений**
+
+```sql
+SELECT * FROM personnel ORDER BY emp_nbr;
+SELECT * FROM personnel_org_chart ORDER BY emp_nbr;
+SELECT * FROM create_paths;
+SELECT * FROM org_chart ORDER BY emp_nbr;
+```
+
+**Результат `SELECT * FROM personnel ORDER BY emp_nbr` на исходных данных `adj_list.sql`:**
+
+```text
+ emp_nbr | emp_name | address                 | birth_date
+---------+----------+-------------------------+------------
+       0 | вакансия |                         | 2014-05-19
+       1 | Иван     | ул. Любителей языка C   | 1962-12-01
+       2 | Петр     | ул. UNIX гуру           | 1965-10-21
+       3 | Антон    | ул. Ассемблерная        | 1964-04-17
+       4 | Захар    | ул. им. СУБД PostgreSQL | 1963-09-27
+       5 | Ирина    | просп. Программистов    | 1968-05-12
+       6 | Анна     | пер. Перловый           | 1969-03-20
+       7 | Андрей   | пл. Баз данных          | 1945-11-07
+       8 | Николай  | наб. ОС Linux           | 1944-12-01
+(9 rows)
+```
+
+Представление `personnel_org_chart` показывает 8 занятых должностей, `create_paths` — 5 путей от корня, `org_chart` — 8 строк с должностями и зарплатами.
+
+### **Упражнение 13. Обнаружение циклов в иерархии**
+
+```sql
+UPDATE org_chart
+SET boss_emp_nbr = 4
+WHERE emp_nbr = 3;
+
+SELECT * FROM tree_test();
+
+UPDATE org_chart
+SET boss_emp_nbr = 8
+WHERE emp_nbr = 3;
+
+SELECT * FROM tree_test();
+```
+
+**Результат обеих проверок:**
+
+```text
+ tree_test
+-----------
+ Cycles
+(1 row)
+```
+
+Обе модификации формируют цикл в дереве. Выполняйте эксперимент на учебной базе `ais`, а не на рабочей схеме.
+
+### **Упражнение 14. Обход дерева снизу вверх**
+
+```sql
+SELECT * FROM up_tree_traversal(6);
+```
+
+**Результат для узла Анна (emp_nbr = 6):**
+
+```text
+ emp_nbr | boss_emp_nbr
+---------+--------------
+       6 |            3
+       3 |            1
+       1 |         NULL
+(3 rows)
+```
+
+### **Упражнение 15. Удаление поддерева**
+
+Проверим удаление узла «Захар» и его поддерева. Операцию и просмотр результата оборачиваем в транзакцию, чтобы после демонстрации восстановить исходные данные.
+
+```sql
+BEGIN;
+SELECT delete_subtree((
+    SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар'
+));
+SELECT emp_nbr, emp, boss_emp_nbr, boss
+FROM personnel_org_chart
+ORDER BY emp_nbr;
+ROLLBACK;
+```
+
+**Результат до `ROLLBACK`:** строка Захара удалена, остальные 7 узлов сохранены.
+
+```text
+ emp_nbr |   emp   | boss_emp_nbr |  boss
+---------+---------+--------------+--------
+       1 | Иван    |         NULL | NULL
+       2 | Петр    |            1 | Иван
+       3 | Антон   |            1 | Иван
+       5 | Ирина   |            3 | Антон
+       6 | Анна    |            3 | Антон
+       7 | Андрей  |            5 | Ирина
+       8 | Николай |            5 | Ирина
+(7 rows)
+```
+
+### **Упражнение 16. Удаление элемента с продвижением потомков**
+
+```sql
+BEGIN;
+SELECT delete_and_promote_subtree((
+    SELECT emp_nbr FROM personnel WHERE emp_name = 'Антон'
+));
+SELECT emp_nbr, emp, boss_emp_nbr, boss
+FROM personnel_org_chart
+ORDER BY emp_nbr;
+ROLLBACK;
+```
+
+**Результат до `ROLLBACK`:** Антон удалён, его дети Ирина и Анна переведены на уровень выше, к Ивану. В представлении остаются 5 узлов, включая Петра, Ирину, Андрея и Николая.
+
+```text
+ emp_nbr |  emp   | boss_emp_nbr | boss
+---------+--------+--------------+------
+       1 | Иван   |         NULL | NULL
+       2 | Петр   |            1 | Иван
+       5 | Ирина  |            1 | Иван
+       7 | Андрей |            5 | Ирина
+       8 | Николай|            5 | Ирина
+(5 rows)
+```
+
+### **Упражнение 17. Представление для пяти уровней**
+
+```sql
+CREATE OR REPLACE VIEW create_paths_5
+    (level1, level2, level3, level4, level5) AS
+SELECT a1.emp, a2.emp, a3.emp, a4.emp, a5.emp
+FROM personnel_org_chart AS a1
+LEFT JOIN personnel_org_chart AS a2 ON a1.emp = a2.boss
+LEFT JOIN personnel_org_chart AS a3 ON a2.emp = a3.boss
+LEFT JOIN personnel_org_chart AS a4 ON a3.emp = a4.boss
+LEFT JOIN personnel_org_chart AS a5 ON a4.emp = a5.boss
+WHERE a1.boss IS NULL;
+
+SELECT * FROM create_paths_5;
+```
+
+**Результат на исходном дереве:**
+
+```text
+ level1 | level2 | level3  | level4 | level5
+--------+--------+---------+--------+--------
+ Иван   | Ирина  | Андрей  | NULL   | NULL
+ Иван   | Ирина  | Николай | NULL   | NULL
+ Иван   | Петр   | NULL    | NULL   | NULL
+(3 rows)
+```
+
+### **Упражнение 18. Функция с курсором**
+
+Этот пример выполняется отдельно в базе `demo`, где доступна таблица `bookings.aircrafts`.
+
+```sql
+CREATE TEMP TABLE aircrafts_tmp AS
+SELECT * FROM bookings.aircrafts;
+
+ALTER TABLE aircrafts_tmp ADD COLUMN bin_column text;
+
+CREATE OR REPLACE FUNCTION test_cursor()
+RETURNS void
+LANGUAGE plpgsql AS $
+DECLARE
+    cur CURSOR FOR
+        SELECT * FROM aircrafts_tmp
+        WHERE range > 5000
+        FOR UPDATE;
+    rec record;
+BEGIN
+    OPEN cur;
+    LOOP
+        FETCH cur INTO rec;
+        EXIT WHEN NOT FOUND;
+        UPDATE aircrafts_tmp
+        SET bin_column = 'yes'
+        WHERE CURRENT OF cur;
+    END LOOP;
+    CLOSE cur;
+END;
+$;
+
+SELECT test_cursor();
+
+SELECT aircraft_code, model, range, bin_column
+FROM aircrafts_tmp
+ORDER BY aircraft_code;
+```
+
+**Результат на старой демобазе `demo`:** у пяти самолётов с дальностью больше 5000 проставляется `yes`.
+
+```text
+ aircraft_code |        model         | range | bin_column
+---------------+----------------------+-------+------------
+ 319           | Airbus A319-100      |  6700 | yes
+ 320           | Airbus A320-200      |  5700 | yes
+ 321           | Airbus A321-200      |  5600 | yes
+ 733           | Boeing 737-300       |  4200 | NULL
+ 763           | Boeing 767-300       |  7900 | yes
+ 773           | Boeing 777-300       | 11100 | yes
+ CN1           | Cessna 208 Caravan   |  1200 | NULL
+ CR2           | Bombardier CRJ-200   |  2700 | NULL
+ SU9           | Sukhoi SuperJet-100  |  3000 | NULL
+(9 rows)
+```
+
+Значения дальности и число строк следует сверить с установленной редакцией `demo-small`. Функция выделена в отдельное имя `test_cursor`, чтобы не конфликтовать с другими учебными функциями.
+
+---
+
+**Дополнительная демонстрация**
 
 В репозитории подготовлен самостоятельный пример по функциям SQL и PL/pgSQL:
 
