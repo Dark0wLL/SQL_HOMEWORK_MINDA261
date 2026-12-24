@@ -2,32 +2,65 @@
 SET search_path = bookings, public;
 CREATE SCHEMA IF NOT EXISTS homework;
 
--- Exercise 2: valid assessment forms and their permitted marks.
+-- Exercise 2: add a table-level rule for marks depending on the test form.
 DROP TABLE IF EXISTS homework.hw_progress;
 CREATE TABLE homework.hw_progress (
     student_id integer NOT NULL,
     course_code text NOT NULL,
-    test_form text NOT NULL CHECK (test_form IN ('экзамен', 'зачет')),
     mark integer NOT NULL,
-    CONSTRAINT hw_progress_mark_by_form CHECK (
-        (test_form = 'экзамен' AND mark IN (3, 4, 5))
-        OR (test_form = 'зачет' AND mark IN (0, 1))
-    ),
+    CONSTRAINT hw_progress_mark_old_check
+        CHECK (mark IN (3, 4, 5)),
     PRIMARY KEY (student_id, course_code)
 );
-INSERT INTO homework.hw_progress VALUES
-    (1, 'SQL', 'экзамен', 5),
-    (2, 'SQL', 'зачет', 1);
+
+-- Add the assessment form and the new table-level constraint.
+ALTER TABLE homework.hw_progress
+    ADD COLUMN test_form text NOT NULL DEFAULT 'экзамен';
+
+ALTER TABLE homework.hw_progress
+    ADD CONSTRAINT hw_progress_mark_by_form CHECK (
+        (test_form = 'экзамен' AND mark IN (3, 4, 5))
+        OR
+        (test_form = 'зачет' AND mark IN (0, 1))
+    );
+
+-- A valid exam row is accepted.
+INSERT INTO homework.hw_progress
+    (student_id, course_code, test_form, mark)
+VALUES (1, 'SQL', 'экзамен', 5);
+
+-- This valid credit row is rejected by the old mark-only constraint.
 DO $$
 BEGIN
-    INSERT INTO homework.hw_progress VALUES (3, 'SQL', 'зачет', 5);
+    INSERT INTO homework.hw_progress
+        (student_id, course_code, test_form, mark)
+    VALUES (2, 'SQL', 'зачет', 1);
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK rejected mark=5 for a зачёт.';
+    RAISE NOTICE 'Expected: the old mark-only CHECK rejects a credit mark.';
 END;
 $$;
+
+-- Remove the old constraint; the new table-level constraint is sufficient.
+ALTER TABLE homework.hw_progress
+    DROP CONSTRAINT hw_progress_mark_old_check;
+
+INSERT INTO homework.hw_progress
+    (student_id, course_code, test_form, mark)
+VALUES (2, 'SQL', 'зачет', 1);
+
+DO $$
+BEGIN
+    INSERT INTO homework.hw_progress
+        (student_id, course_code, test_form, mark)
+    VALUES (3, 'SQL', 'зачет', 5);
+EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'Expected: the new table-level CHECK rejects mark=5 for a credit.';
+END;
+$$;
+
 SELECT * FROM homework.hw_progress ORDER BY student_id;
 
--- Exercise 9: NOT NULL permits empty text; CHECK is needed to reject it.
+-- Exercise 9: NOT NULL permits empty strings; CHECK rejects them.
 CREATE TEMP TABLE hw_students_nn (
     student_id integer PRIMARY KEY,
     student_name text NOT NULL
@@ -37,6 +70,27 @@ SELECT student_id, quote_nullable(student_name) AS student_name,
        length(student_name) AS name_length
 FROM hw_students_nn;
 
+-- First refinement from the textbook: reject only the empty string.
+CREATE TEMP TABLE hw_students_nonempty (
+    student_id integer PRIMARY KEY,
+    student_name text NOT NULL CHECK (student_name <> '')
+);
+INSERT INTO hw_students_nonempty VALUES (1, 'Анна');
+DO $$
+BEGIN
+    INSERT INTO hw_students_nonempty VALUES (2, '');
+EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'Expected: CHECK (name <> '''') rejected an empty string.';
+END;
+$$;
+-- A string containing spaces is not empty and therefore still passes.
+INSERT INTO hw_students_nonempty VALUES (3, ' ');
+SELECT student_id, quote_nullable(student_name) AS student_name,
+       length(student_name) AS name_length
+FROM hw_students_nonempty
+ORDER BY student_id;
+
+-- Second refinement: trim whitespace before checking for emptiness.
 CREATE TEMP TABLE hw_students_nonblank (
     student_id integer PRIMARY KEY,
     student_name text NOT NULL CHECK (btrim(student_name) <> '')
@@ -44,16 +98,9 @@ CREATE TEMP TABLE hw_students_nonblank (
 INSERT INTO hw_students_nonblank VALUES (1, 'Анна');
 DO $$
 BEGIN
-    INSERT INTO hw_students_nonblank VALUES (2, '');
+    INSERT INTO hw_students_nonblank VALUES (2, '   ');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK rejected an empty string.';
-END;
-$$;
-DO $$
-BEGIN
-    INSERT INTO hw_students_nonblank VALUES (3, '   ');
-EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK rejected a whitespace-only string.';
+    RAISE NOTICE 'Expected: CHECK with btrim rejected whitespace-only text.';
 END;
 $$;
 SELECT * FROM hw_students_nonblank ORDER BY student_id;
