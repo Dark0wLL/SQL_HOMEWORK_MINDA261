@@ -108,7 +108,7 @@ FROM (
     GROUP BY city
     HAVING count(*) > 1
 ) AS cities
-JOIN bookings.airports AS aa ON aa.city = f.city
+JOIN bookings.airports AS aa ON aa.city = cities.city
 ORDER BY aa.city, aa.airport_name;
 
 -- Exercise 23: ordered pairs of distinct cities.
