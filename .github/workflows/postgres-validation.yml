@@ -109,7 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd sql-course-homework
+          cd "$PROJECT_DIR"
           LOG="$GITHUB_WORKSPACE/postgres-validation.log"
           seed_tx() {
             psql -X -v ON_ERROR_STOP=1 -d demo -c "
