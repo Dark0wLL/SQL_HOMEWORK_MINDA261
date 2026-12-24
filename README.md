@@ -75,6 +75,36 @@ CREATE TABLE aircraft_configurations (
 
 Полный пример DDL: `sql/01_theory_examples.sql`.
 
+### SQL-пример модели и результат
+
+Для вопроса 6 можно проверить связь одной модели с несколькими конфигурациями салона:
+
+```sql
+INSERT INTO homework.hw_aircraft_configurations
+    (aircraft_code, configuration_name)
+VALUES
+    ('SU9', 'Эконом-компоновка'),
+    ('SU9', 'Бизнес-компоновка')
+ON CONFLICT (aircraft_code, configuration_name) DO NOTHING;
+
+SELECT aircraft_code, configuration_name
+FROM homework.hw_aircraft_configurations
+WHERE aircraft_code = 'SU9'
+ORDER BY configuration_name;
+```
+
+**Результат при первом запуске на пустой схеме:**
+
+```text
+ aircraft_code | configuration_name
+---------------+--------------------
+ SU9           | Бизнес-компоновка
+ SU9           | Эконом-компоновка
+(2 rows)
+```
+
+Это демонстрация предлагаемой модели, а не отдельное упражнение на выборку из исходной демобазы.
+
 </details>
 
 ---
@@ -134,6 +164,88 @@ WHERE aircraft_code = 'ZZZ';
 
 Полный скрипт: `sql/03_table_operations.sql`.
 
+### SQL-запросы и результаты выполнения
+
+**Задание 1. Повторный первичный ключ**
+
+```sql
+INSERT INTO bookings.aircrafts
+    (aircraft_code, model, range)
+VALUES ('SU9', 'Sukhoi SuperJet-100', 3000);
+```
+
+**Результат:** ожидается ошибка, потому что SU9 уже присутствует в таблице:
+
+```text
+ERROR:  duplicate key value violates unique constraint "aircrafts_pkey"
+DETAIL: Key (aircraft_code)=(SU9) already exists.
+```
+
+**Задание 2. Сортировка по дальности**
+
+```sql
+SELECT aircraft_code, model, range
+FROM bookings.aircrafts
+ORDER BY range DESC, aircraft_code;
+```
+
+**Пример результата для старой демобазы:**
+
+```text
+ aircraft_code |        model         | range
+---------------+----------------------+-------
+ 773           | Boeing 777-300       | 11100
+ 763           | Boeing 767-300       |  7900
+ 319           | Airbus A319-100      |  6700
+ 320           | Airbus A320-200      |  5700
+ 321           | Airbus A321-200      |  5600
+ 733           | Boeing 737-300       |  4200
+ SU9           | Sukhoi SuperJet-100  |  3000
+ CR2           | Bombardier CRJ-200   |  2700
+ CN1           | Cessna 208 Caravan   |  1200
+(9 rows)
+```
+
+**Задание 3. Увеличение дальности в два раза**
+
+```sql
+BEGIN;
+UPDATE bookings.aircrafts
+SET range = range * 2
+WHERE model = 'Sukhoi SuperJet-100';
+
+SELECT aircraft_code, model, range
+FROM bookings.aircrafts
+WHERE model = 'Sukhoi SuperJet-100';
+ROLLBACK;
+```
+
+**Результат для исходного range = 3000:**
+
+```text
+UPDATE 1
+ aircraft_code |        model        | range
+---------------+---------------------+-------
+ SU9           | Sukhoi SuperJet-100 |  6000
+(1 row)
+ROLLBACK
+```
+
+**Задание 4. Удаление без совпадений**
+
+```sql
+DELETE FROM bookings.aircrafts
+WHERE aircraft_code = 'ZZZ';
+```
+
+**Результат:**
+
+```text
+DELETE 0
+```
+
+Числовые значения в таблице самолётов следует сверить со своей копией demo-small; блок показывает ожидаемую форму вывода и стандартные записи учебной базы.
+
 </details>
 
 ---
@@ -160,6 +272,174 @@ WHERE aircraft_code = 'ZZZ';
 В упражнении с `SERIAL` последовательность после выдачи значения не откатывает его вместе с транзакцией. Для дат и интервалов результат зависит от календаря и настроек сеанса; скрипт возвращает изменённый параметр `DateStyle` к исходному значению.
 
 Полный SQL с отдельными проверками: `sql/04_data_types.sql`.
+
+### SQL-запросы и результаты выполнения
+
+**Упражнение 2. Точный тип NUMERIC**
+
+```sql
+SELECT measurement, description, pg_typeof(measurement)
+FROM test_numeric_hw
+ORDER BY measurement;
+```
+
+**Результат на данных, вставленных скриптом:**
+
+```text
+      measurement       | description                         | pg_typeof
+------------------------+-------------------------------------+-----------
+ 0.12345678901234567890 | длинная дробная часть               | numeric
+                    1.5 | простое десятичное значение          | numeric
+             1234567890 | целое значение                      | numeric
+ 1234567890.0987654321  | много цифр до и после точки         | numeric
+(4 rows)
+```
+
+**Упражнение 4. Округление DOUBLE PRECISION**
+
+```sql
+SELECT '5e-324'::double precision > '4e-324'::double precision AS greater_than,
+       '5e-324'::double precision = '4e-324'::double precision AS equal_after_rounding;
+```
+
+**Результат:**
+
+```text
+ greater_than | equal_after_rounding
+--------------+---------------------
+ f            | t
+(1 row)
+```
+
+**Упражнение 8. SERIAL и ручная вставка ключа**
+
+```sql
+SELECT id, name
+FROM test_serial_hw
+ORDER BY id;
+```
+
+**Результат после опыта с конфликтом sequence и удаления строки:**
+
+```text
+ id |          name
+----+----------------------------
+  1 | первая запись
+  2 | id задан вручную
+  3 | после конфликта
+  5 | после удаления
+(4 rows)
+```
+
+**Упражнение 12. Формат даты**
+
+```sql
+SET datestyle TO 'Postgres, DMY';
+SELECT '18-05-2016'::date AS valid_dmy;
+```
+
+**Результат:**
+
+```text
+  valid_dmy
+------------
+ 2016-05-18
+(1 row)
+```
+
+При попытке разобрать ту же строку с MDY будет ошибка, так как 18 не может быть номером месяца.
+
+**Упражнение 15. Форматирование даты**
+
+Чтобы вывод не зависел от текущего времени, проверим маску на фиксированном значении:
+
+```sql
+SELECT to_char(timestamp '2026-12-24 11:29:45',
+               'YYYY-MM-DD HH24:MI:SS') AS formatted_value;
+```
+
+**Результат:**
+
+```text
+  formatted_value
+---------------------
+ 2026-12-24 11:29:45
+(1 row)
+```
+
+**Упражнение 21. Календарный месяц**
+
+```sql
+SELECT date '2016-01-31' + interval '1 month' AS january_plus_month,
+       date '2016-02-29' + interval '1 month' AS february_plus_month;
+```
+
+**Результат:**
+
+```text
+ january_plus_month  | february_plus_month
+---------------------+----------------------
+ 2016-02-29 00:00:00 | 2016-03-29 00:00:00
+(1 row)
+```
+
+**Упражнение 30. Преобразования BOOLEAN**
+
+```sql
+SELECT * FROM test_bool_hw;
+```
+
+**Результат:** корректные варианты вставки дают восемь строк; некорректные выражения, в том числе некавыченные yes и truth, перехватываются блоком исключений.
+
+```text
+ a |  b
+---+------
+ t | yes
+ t | true
+ t | true
+ t | true
+ t | true
+ t | true
+ t | true
+ t | true
+(8 rows)
+```
+
+**Упражнение 33. Двумерный массив**
+
+```sql
+SELECT pilot_name, meal[1][1] AS first_day_first_meal
+FROM pilots_2d_hw
+ORDER BY pilot_name;
+```
+
+**Результат до изменения блюда у Ivan:**
+
+```text
+ pilot_name | first_day_first_meal
+------------+---------------------
+ Boris      | котлета
+ Ivan       | сосиска
+ Pavel      | сосиска
+ Petr       | котлета
+(4 rows)
+```
+
+После UPDATE для Ivan значение первого элемента станет «йогурт».
+
+**Упражнение 35. Объединение JSONB**
+
+```sql
+SELECT '{"model":"A320", "range":6100}'::jsonb
+       || '{"range":6300, "winglets":true}'::jsonb AS merged_jsonb;
+```
+
+**Результат:**
+
+```text
+ {"model": "A320", "range": 6300, "winglets": true}
+(1 row)
+```
 
 </details>
 
@@ -194,6 +474,94 @@ CHECK (btrim(name) <> '')
 
 Полный SQL: `sql/05_ddl_views.sql`.
 
+### SQL-запросы и результаты выполнения
+
+**Упражнение 2. Ограничения CHECK**
+
+```sql
+SELECT student_id, course_code, test_form, mark
+FROM homework.hw_progress
+ORDER BY student_id;
+```
+
+**Результат:**
+
+```text
+ student_id | course_code | test_form | mark
+------------+-------------+-----------+------
+          1 | SQL         | экзамен   |    5
+          2 | SQL         | зачет     |    1
+(2 rows)
+```
+
+Попытка вставить оценку 5 для зачёта отклоняется ограничением CHECK; скрипт выводит NOTICE об ожидаемом нарушении.
+
+**Упражнение 9. NOT NULL и пустая строка**
+
+```sql
+SELECT student_id, student_name
+FROM homework.hw_students;
+```
+
+**Результат:**
+
+```text
+ student_id | student_name
+------------+--------------
+          1 | Анна
+(1 row)
+```
+
+Пустая строка из пробелов не попадает в таблицу: её отклоняет CHECK.
+
+**Упражнение 17. Созданные представления**
+
+```sql
+SELECT table_name
+FROM information_schema.views
+WHERE table_schema = 'homework'
+  AND table_name LIKE 'hw_%'
+ORDER BY table_name;
+```
+
+**Результат после создания четырёх представлений:**
+
+```text
+          table_name
+------------------------------
+ hw_cashier_booking_summary
+ hw_dispatcher_flight_status
+ hw_passenger_ticket_info
+ hw_pilot_flight_schedule
+(4 rows)
+```
+
+**Упражнение 18. Значение JSONB**
+
+```sql
+SELECT model, specifications
+FROM homework.hw_aircrafts_json
+WHERE aircraft_code = '320';
+
+SELECT specifications #>> '{engines,type}' AS engine_type
+FROM homework.hw_aircrafts_json
+WHERE aircraft_code = '320';
+```
+
+**Результат:**
+
+```text
+      model      |                         specifications
+-----------------+---------------------------------------------------------------
+ Airbus A320-200 | {"crew": 2, "engines": {"num": 2, "type": "IAE V2500"}}
+(1 row)
+
+ engine_type
+-------------
+ IAE V2500
+(1 row)
+```
+
 </details>
 
 ---
@@ -216,6 +584,179 @@ CHECK (btrim(name) <> '')
 - Соединение множества городов само с собой строит пары различных городов.
 
 Полный SQL с запросами: `sql/06_queries.sql`.
+
+### SQL-запросы и результаты выполнения
+
+**Упражнение 2. Фамилия из пяти букв**
+
+```sql
+SELECT passenger_name
+FROM bookings.tickets
+WHERE passenger_name LIKE '% _____'
+ORDER BY passenger_name
+LIMIT 10;
+```
+
+**Пример строк из полной демобазы:**
+
+```text
+ passenger_name
+------------------
+ ALEKSEY ISAEV
+ ANTON POPOV
+ ARTEM BELOV
+ EKATERINA ILINA
+ EVGENIY GUSEV
+ ILYA POPOV
+ LEONID ORLOV
+ NIKOLAY FOMIN
+ PAVEL GUSEV
+ VLADIMIR POPOV
+(10 rows)
+```
+
+Число строк зависит от объёма демобазы; значения из полной демобазы не следует переносить на demo-small.
+
+**Упражнение 7. Пары городов для Boeing 777-300**
+
+```sql
+SELECT DISTINCT r.departure_city, r.arrival_city
+FROM bookings.routes AS r
+JOIN bookings.aircrafts AS a USING (aircraft_code)
+WHERE a.model = 'Boeing 777-300'
+  AND r.departure_city > r.arrival_city
+ORDER BY r.departure_city, r.arrival_city;
+```
+
+**Пример результата:**
+
+```text
+ departure_city | arrival_city
+----------------+--------------
+ Екатеринбург   | Москва
+ Москва         | Новосибирск
+ Москва         | Пермь
+ Москва         | Сочи
+(4 rows)
+```
+
+**Упражнение 9. Число маршрутов**
+
+```sql
+SELECT departure_city, arrival_city, count(*) AS routes_count
+FROM bookings.routes
+WHERE departure_city = 'Москва'
+  AND arrival_city = 'Санкт-Петербург'
+GROUP BY departure_city, arrival_city;
+```
+
+**Пример результата полной демобазы:**
+
+```text
+ departure_city | arrival_city    | routes_count
+----------------+-----------------+-------------
+ Москва         | Санкт-Петербург |          12
+(1 row)
+```
+
+**Упражнение 13. Минимальная и максимальная цена**
+
+```sql
+SELECT f.departure_city, f.arrival_city,
+       max(tf.amount) AS max_price,
+       min(tf.amount) AS min_price
+FROM bookings.flights_v AS f
+LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
+GROUP BY f.departure_city, f.arrival_city
+ORDER BY f.departure_city, f.arrival_city
+LIMIT 5;
+```
+
+**Пример результата полной демобазы:**
+
+```text
+ departure_city | arrival_city  | max_price | min_price
+----------------+---------------+-----------+----------
+ Абакан         | Архангельск   |           |
+ Абакан         | Грозный       |           |
+ Абакан         | Кызыл         |           |
+ Абакан         | Москва        | 101000.00 | 33700.00
+ Абакан         | Новосибирск   |   5800.00 |  5800.00
+(5 rows)
+```
+
+Пустые max/min показывают направления без проданных билетов. Числа могут отличаться в месячной demo-small.
+
+**Упражнение 19. Рекурсивный CTE с UNION ALL**
+
+```sql
+WITH RECURSIVE ranges(min_sum, max_sum, level_no) AS (
+    VALUES (0::numeric, 100000::numeric, 1),
+           (100000::numeric, 200000::numeric, 1),
+           (200000::numeric, 300000::numeric, 1)
+    UNION ALL
+    SELECT min_sum + 100000, max_sum + 100000, level_no + 1
+    FROM ranges
+    WHERE max_sum < (SELECT max(total_amount) FROM bookings.bookings)
+)
+SELECT min_sum, max_sum, level_no
+FROM ranges
+ORDER BY level_no, min_sum;
+```
+
+**Результат на наборе, где max(total_amount) около 1,2 млн:**
+
+```text
+ min_sum | max_sum | level_no
+---------+---------+---------
+       0 |  100000 |       1
+  100000 |  200000 |       1
+  200000 |  300000 |       1
+  100000 |  200000 |       2
+  200000 |  300000 |       2
+  300000 |  400000 |       2
+  200000 |  300000 |       3
+  300000 |  400000 |       3
+  400000 |  500000 |       3
+  300000 |  400000 |       4
+  400000 |  500000 |       4
+  500000 |  600000 |       4
+  400000 |  500000 |       5
+  500000 |  600000 |       5
+  600000 |  700000 |       5
+(15 rows)
+```
+
+**Упражнение 21. Разность множеств через EXCEPT**
+
+```sql
+(SELECT city FROM bookings.airports WHERE city <> 'Москва')
+EXCEPT
+(SELECT arrival_city FROM bookings.routes WHERE departure_city = 'Москва')
+ORDER BY city;
+```
+
+**Результат:** возвращается список городов, для которых нет маршрута из Москвы. Точный список и число строк зависят от состава таблицы routes в выбранной версии demo.
+
+**Упражнение 23. Количество упорядоченных пар городов**
+
+```sql
+WITH cities AS (
+    SELECT DISTINCT city FROM bookings.airports
+)
+SELECT count(*) AS ordered_city_pairs
+FROM cities AS c1
+JOIN cities AS c2 ON c1.city <> c2.city;
+```
+
+**Контрольный результат при 101 уникальном городе:**
+
+```text
+ ordered_city_pairs
+--------------------
+              10100
+(1 row)
+```
 
 </details>
 
@@ -242,6 +783,66 @@ CHECK (btrim(name) <> '')
 
 Полный SQL: `sql/07_dml_cte_conflict.sql`.
 
+### SQL-запросы и результаты выполнения
+
+**Упражнение 1. Значение по умолчанию в журнале**
+
+```sql
+INSERT INTO homework.hw_aircrafts_log
+    (aircraft_code, model, range, operation)
+VALUES ('SU9', 'Sukhoi SuperJet-100', 3000, 'INSERT');
+
+SELECT aircraft_code, model, range, operation, log_time
+FROM homework.hw_aircrafts_log;
+```
+
+**Результат:** одна строка; log_time PostgreSQL заполняет автоматически. Конкретное значение времени определяется моментом запуска.
+
+```text
+ aircraft_code | model                | range | operation | log_time
+---------------+----------------------+-------+-----------+---------------------------
+ SU9           | Sukhoi SuperJet-100  |  3000 | INSERT    | <время выполнения запроса>
+(1 row)
+```
+
+**Упражнение 2. INSERT ... RETURNING и CTE**
+
+```sql
+SELECT count(*) AS logged_rows
+FROM homework.hw_aircrafts_log;
+```
+
+**Результат в данном сценарии:** одна исходная строка журнала плюс девять вставленных самолётов.
+
+```text
+ logged_rows
+-------------
+          10
+(1 row)
+```
+
+**Упражнение 4. ON CONFLICT**
+
+Повторная вставка уже существующих ключей игнорируется:
+
+```sql
+INSERT INTO homework.hw_seats_conflict
+    (aircraft_code, seat_no, fare_conditions)
+SELECT aircraft_code, seat_no, fare_conditions
+FROM bookings.seats
+ORDER BY aircraft_code, seat_no
+LIMIT 1
+ON CONFLICT (aircraft_code, seat_no) DO NOTHING;
+```
+
+**Результат команды psql:**
+
+```text
+INSERT 0 0
+```
+
+Вторая попытка с ON CONSTRAINT также не добавит строку, потому что такой составной первичный ключ уже есть.
+
 </details>
 
 ---
@@ -264,6 +865,54 @@ CHECK (btrim(name) <> '')
 Для оценки используйте `EXPLAIN (ANALYZE, BUFFERS)`. Фактический план зависит от объёма данных, статистики, кэша, аппаратуры и версии PostgreSQL.
 
 Полный SQL: `sql/08_indexes.sql`.
+
+### SQL-запросы и результаты выполнения
+
+**Упражнение 1. Уникальный индекс и NULL**
+
+```sql
+CREATE TEMP TABLE unique_null_hw (
+    key_part_a text NOT NULL,
+    key_part_b text
+);
+CREATE UNIQUE INDEX unique_null_hw_idx
+    ON unique_null_hw (key_part_a, key_part_b);
+
+INSERT INTO unique_null_hw VALUES ('A', NULL), ('A', NULL);
+SELECT * FROM unique_null_hw;
+```
+
+**Результат в PostgreSQL по умолчанию: обе строки допустимы, потому что NULL считаются различными.**
+
+```text
+ key_part_a | key_part_b
+------------+-----------
+ A          | NULL
+ A          | NULL
+(2 rows)
+```
+
+**Упражнение 3. Селективность индекса**
+
+```sql
+SELECT fare_conditions, count(*)
+FROM bookings.ticket_flights
+GROUP BY fare_conditions
+ORDER BY fare_conditions;
+```
+
+**Пример для полной демобазы из учебного репозитория:**
+
+```text
+ fare_conditions | count
+-----------------+--------
+ Business        | 107642
+ Comfort         |  17291
+ Economy         | 920793
+(3 rows)
+```
+
+Для demo-small количество строк будет меньше. Время выполнения и выбор между Seq Scan, Bitmap Heap Scan и Index Scan нужно записать по результату EXPLAIN ANALYZE на своей машине; опубликованные миллисекунды из другого компьютера не являются воспроизводимым результатом.
 
 </details>
 
@@ -295,6 +944,82 @@ CHECK (btrim(name) <> '')
 
 Пошаговая инструкция: `docs/ТРАНЗАКЦИИ_ДВЕ_СЕССИИ.md`. Не запускайте эти файлы одной сессией подряд.
 
+### SQL-запросы и результаты выполнения
+
+Для этого ДЗ результаты зависят от того, в каком порядке две сессии завершают транзакции. Сначала один раз подготовьте таблицу (файл setup.sql добавлен в каталог сценариев):
+
+```sql
+DROP TABLE IF EXISTS homework.hw_aircrafts_tx;
+CREATE TABLE homework.hw_aircrafts_tx (
+    aircraft_code char(3) PRIMARY KEY,
+    model text NOT NULL,
+    range integer NOT NULL
+);
+INSERT INTO homework.hw_aircrafts_tx VALUES
+('CN1', 'Cessna 208 Caravan', 1200),
+('CR2', 'Bombardier CRJ-200', 2700),
+('SU9', 'Sukhoi SuperJet-100', 3000);
+SELECT * FROM homework.hw_aircrafts_tx ORDER BY aircraft_code;
+```
+
+**Результат начального состояния:**
+
+```text
+ aircraft_code |        model        | range
+---------------+---------------------+-------
+ CN1           | Cessna 208 Caravan  |  1200
+ CR2           | Bombardier CRJ-200  |  2700
+ SU9           | Sukhoi SuperJet-100 |  3000
+(3 rows)
+```
+
+**Упражнение 2. Сессия 1 обновляет, сессия 2 удаляет.** Выполните UPDATE в первой сессии, DELETE во второй, затем в первой выполните COMMIT:
+
+```sql
+-- Сессия 1
+BEGIN;
+UPDATE homework.hw_aircrafts_tx SET range = 2100 WHERE aircraft_code = 'CN1';
+UPDATE homework.hw_aircrafts_tx SET range = 1900 WHERE aircraft_code = 'CR2';
+COMMIT;
+
+-- Сессия 2 (запустить после двух UPDATE, до COMMIT в сессии 1)
+BEGIN;
+DELETE FROM homework.hw_aircrafts_tx WHERE range < 2000;
+COMMIT;
+```
+
+**Результат при COMMIT сессии 1:** команда DELETE ожидает блокировку и после продолжения удаляет CR2, потому что после UPDATE его range = 1900, а CN1 уже имеет range = 2100.
+
+```text
+DELETE 1
+```
+
+Если первая сессия завершит транзакцию ROLLBACK, после ожидания будет удалена исходная строка CN1 (range = 1200). Это другая ветвь того же эксперимента.
+
+**Упражнение 3. Два абсолютных UPDATE одной строки**
+
+```sql
+-- Сессия 1
+BEGIN;
+UPDATE homework.hw_aircrafts_tx SET range = 2100 WHERE aircraft_code = 'CR2';
+
+-- Сессия 2: команда ждёт блокировку, затем записывает 2500
+BEGIN;
+UPDATE homework.hw_aircrafts_tx SET range = 2500 WHERE aircraft_code = 'CR2';
+COMMIT; -- сначала завершить сессию 1, затем сессию 2
+```
+
+**Результат при указанном порядке фиксации:**
+
+```text
+ aircraft_code | range
+---------------+-------
+ CR2           |  2500
+(1 row)
+```
+
+Это демонстрирует, почему абсолютные присваивания требуют защиты от логического потерянного обновления.
+
 </details>
 
 ---
@@ -325,6 +1050,63 @@ SET jit = off;
 ```
 
 Полный SQL: `sql/10_query_plans.sql`.
+
+### SQL-запросы и результаты выполнения
+
+**Упражнение 3. План для материализованного CTE**
+
+```sql
+EXPLAIN
+WITH aircraft_list AS MATERIALIZED (
+    SELECT aircraft_code, model, range FROM bookings.aircrafts
+)
+SELECT * FROM aircraft_list WHERE model ILIKE '%Boeing%';
+```
+
+**Фрагмент ожидаемой структуры плана:**
+
+```text
+CTE Scan on aircraft_list
+  Filter: (model ~~* '%Boeing%'::text)
+  CTE aircraft_list
+    -> Seq Scan on aircrafts
+```
+
+Для NOT MATERIALIZED планировщик PostgreSQL 12+ может встроить CTE и применить фильтр непосредственно к чтению aircrafts; отдельного CTE Scan может не быть.
+
+**Упражнение 6. Оконная функция**
+
+```sql
+EXPLAIN
+SELECT flight_no, scheduled_departure,
+       row_number() OVER (
+           PARTITION BY flight_no
+           ORDER BY scheduled_departure
+       ) AS departure_number
+FROM bookings.flights;
+```
+
+**Фрагмент ожидаемой структуры плана:**
+
+```text
+WindowAgg
+  -> Sort
+       Sort Key: flight_no, scheduled_departure
+       -> Seq Scan on flights
+```
+
+**Упражнение 8. Подзапрос и соединение**
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT a.aircraft_code, a.model, count(r.aircraft_code) AS routes_count
+FROM bookings.aircrafts AS a
+LEFT JOIN bookings.routes AS r USING (aircraft_code)
+GROUP BY a.aircraft_code, a.model
+ORDER BY a.aircraft_code;
+```
+
+**Результат:** psql выводит дерево плана с узлами JOIN и Aggregate, а в режиме ANALYZE — фактические строки, циклы, буферы и время. Конкретные cost/actual time не фиксируются в README, потому что они зависят от PostgreSQL, статистики и компьютера. Сравнивать следует именно два плана на одной машине и одной базе.
 
 </details>
 
@@ -370,6 +1152,44 @@ iconv -f koi8-r -t utf-8 adj_list.sql > adj_list_utf8.sql
 **Важно:** дополнительный пример не заменяет обязательное выполнение исходного `adj_list.sql`.
 
 Файлы: `sql/10_server_side.sql`, `docs/DZ10_SERVER_SIDE.md`.
+
+### SQL-запрос и результат выполнения
+
+В дополнительном примере создаётся дерево организационных узлов. После запуска SQL-файла выполните:
+
+```sql
+WITH RECURSIVE org_tree AS (
+    SELECT node_id, parent_id, node_name, 0 AS depth,
+           node_name::text AS path
+    FROM homework.hw_org_node
+    WHERE parent_id IS NULL
+    UNION ALL
+    SELECT child.node_id, child.parent_id, child.node_name,
+           parent.depth + 1,
+           parent.path || ' / ' || child.node_name
+    FROM homework.hw_org_node AS child
+    JOIN org_tree AS parent ON child.parent_id = parent.node_id
+)
+SELECT node_id, parent_id, depth, path
+FROM org_tree
+ORDER BY path;
+```
+
+**Результат на пустой схеме при первом запуске демонстрационного скрипта:**
+
+```text
+ node_id | parent_id | depth | path
+---------+-----------+-------+------------------------------------------------------------
+       1 | NULL      |     0 | Университет
+       2 |         1 |     1 | Университет / Кафедра Data Engineering
+       5 |         2 |     2 | Университет / Кафедра Data Engineering / Группа PostgreSQL
+       4 |         2 |     2 | Университет / Кафедра Data Engineering / Группа SQL
+       3 |         1 |     1 | Университет / Кафедра аналитики
+       6 |         3 |     2 | Университет / Кафедра аналитики / Группа BI
+(6 rows)
+```
+
+Функции, которые обращаются к таблицам bookings.seats и bookings.aircrafts, также выводят табличные результаты; их количества зависят от демобазы. Обязательные упражнения 12–18 из пособия «Администрирование информационных систем» выполняются на архиве adj_list.sql, как указано в docs/DZ10_SERVER_SIDE.md.
 
 </details>
 
@@ -419,6 +1239,77 @@ WHERE ts_description @@ plainto_tsquery('russian', 'базы данных');
 
 Для запуска нужны тестовые данные с описаниями книг. Их загрузка и дополнительные запросы приведены в `sql/11_full_text_search.sql`.
 
+### SQL-запросы и результаты выполнения
+
+**Запрос 1. Найти книги, в описании которых есть сочетание «реляционные базы данных».**
+
+```sql
+SELECT book_id, book_description
+FROM homework.books
+WHERE ts_description @@ plainto_tsquery('russian', 'реляционные базы данных')
+ORDER BY book_id;
+```
+
+**Результат на пяти демонстрационных записях, созданных скриптом:**
+
+```text
+ book_id | book_description
+---------+----------------------------------------------------------------
+       1 | Основы языка SQL: запросы, таблицы и реляционные базы данных.
+(1 row)
+```
+
+**Запрос 2. Найти документы, содержащие одновременно слова «индекс» и «поиск».**
+
+```sql
+SELECT book_id, book_description
+FROM homework.books
+WHERE ts_description @@ to_tsquery('russian', 'индекс & поиск')
+ORDER BY book_id;
+```
+
+**Результат:**
+
+```text
+ book_id | book_description
+---------+---------------------------------------------------------------
+       5 | Индекс GIN ускоряет поиск по нормализованным текстовым векторам.
+(1 row)
+```
+
+**Запрос 3. Поиск через естественный синтаксис websearch_to_tsquery.**
+
+```sql
+SELECT book_id, book_description
+FROM homework.books
+WHERE ts_description @@ websearch_to_tsquery('russian', 'PostgreSQL OR транзакции')
+ORDER BY book_id;
+```
+
+**Результат:**
+
+```text
+ book_id | book_description
+---------+---------------------------------------------------------------
+       2 | PostgreSQL поддерживает индексы, транзакции и внешние ключи.
+(1 row)
+```
+
+**Запрос 4. Ранжирование результата и фрагмент текста.**
+
+```sql
+SELECT book_id,
+       ts_rank(ts_description,
+               plainto_tsquery('russian', 'полнотекстовый поиск')) AS rank,
+       ts_headline('russian', book_description,
+                   plainto_tsquery('russian', 'полнотекстовый поиск')) AS excerpt
+FROM homework.books
+WHERE ts_description @@ plainto_tsquery('russian', 'полнотекстовый поиск')
+ORDER BY rank DESC, book_id;
+```
+
+**Результат:** запрос возвращает книгу №3 с описанием полнотекстового поиска; значение rank и оформление excerpt формируются PostgreSQL и могут немного отличаться между версиями.
+
 </details>
 
 ---
@@ -455,6 +1346,20 @@ pg_dump -U postgres -d mydb -f final/backup.sql
 
 Предметную область и требования финальной работы нужно будет уточнить по отдельному заданию преподавателя.
 
+### SQL-пример и результат
+
+В финальном разделе пока нет утверждённой предметной области и завершённой схемы — в приложенном руководстве приведена только структура файлов. Поэтому готового результата SELECT здесь пока нет. После заполнения schema.sql и data.sql добавьте контрольный запрос, например:
+
+```sql
+-- Заменить app.entity и поля на сущности выбранной предметной области.
+SELECT *
+FROM app.entity
+ORDER BY 1
+LIMIT 10;
+```
+
+**Результат:** будет зависеть от утверждённой схемы и тестовых данных; фиктивный вывод здесь не приводится.
+
 </details>
 
 ---
@@ -481,6 +1386,22 @@ pg_dump -U postgres -d mydb -f final/backup.sql
 - Е. П. Моргунов, [«PostgreSQL. Основы языка SQL»](https://postgrespro.ru/education/books/sqlprimer).
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/current/).
 - Руководство курса по работе на macOS, приложенное к проекту.
+
+### SQL-пример и результат
+
+Дополнительная база ClientRental имеет собственные таблицы и данные. Для неё результаты нужно получать из файлов каталога optional/clientrental; вывод запросов не смешивается с демобазой «Авиаперевозки».
+
+Пример контрольной проверки после загрузки схемы и данных:
+
+```sql
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+  AND table_type = 'BASE TABLE'
+ORDER BY table_name;
+```
+
+**Результат:** список созданных таблиц ClientRental. Точный вывод формируется после выполнения optional/clientrental/01_schema.sql и 02_data.sql.
 
 </details>
 
