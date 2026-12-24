@@ -61,6 +61,7 @@ jobs:
           DUMP="$(find "$RUNNER_TEMP/demo" -type f -iname '*.sql' | head -n 1)"
           test -n "$DUMP"
           echo "Restoring: $DUMP"
+          createdb demo
           psql -X -v ON_ERROR_STOP=1 -d postgres -f "$DUMP"
           psql -X -v ON_ERROR_STOP=1 -d postgres -c \
             "ALTER DATABASE demo SET search_path = bookings, public;"
