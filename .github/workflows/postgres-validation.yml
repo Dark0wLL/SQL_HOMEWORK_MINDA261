@@ -80,6 +80,10 @@ jobs:
           cd "$PROJECT_DIR"
           LOG="$GITHUB_WORKSPACE/postgres-validation.log"
           : > "$LOG"
+          {
+            echo "==================== PostgreSQL runtime ===================="
+            psql -X -v ON_ERROR_STOP=1 -d demo -Atc "SELECT version();"
+          } 2>&1 | tee -a "$LOG"
           run_sql() {
             local file="$1"
             local selected="$PROJECT_DIR/$file"
