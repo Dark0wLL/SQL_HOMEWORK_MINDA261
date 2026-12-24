@@ -4,6 +4,14 @@
 
 Учебная среда по приложенному руководству: PostgreSQL 17/18 и старая демобаза «Авиаперевозки» от 13.10.2016. В руководстве рекомендована малая база demo-small за один месяц.
 
+## Проверка выполнения
+
+Практические SQL-файлы выполнены на **PostgreSQL 17.12** с учебной базой **demo-small от 13.10.2016**. Команды запускались через psql с параметром ON_ERROR_STOP=1; скрипты завершились без SQL-ошибок. Отдельно проверены сценарии ДЗ №8 с двумя одновременными сессиями — оба варианта завершились штатно.
+
+[Открыть журнал выполнения PostgreSQL в GitHub Actions](https://github.com/Dark0wLL/SQL_HOMEWORK_MINDA261/actions/runs/51564687434). В разделах ДЗ №5, ДЗ №7 и ДЗ №9 приведены результаты и планы из этого запуска.
+
+**Ограничение:** официальный архив inf_sys_admin_prg.tgz с adj_list.sql во время проверки не скачался. Собственный sql/10_server_side.sql выполнен, но задания на отдельной базе ais (ДЗ №10, упражнения 12–18) в этом прогоне не воспроизведены. Финальный проект также остаётся незавершённым: в руководстве не задана предметная область.
+
 ## Проверка и структура решений
 
 Каждое домашнее задание оформлено отдельным раскрывающимся блоком. Внутри находятся формулировка задания, SQL-запрос, вывод и пояснение результата. Для заданий с изменением данных используются транзакции и контрольные SELECT, чтобы показать итоговое состояние таблиц.
@@ -704,21 +712,21 @@ ORDER BY passenger_name
 LIMIT 10;
 ~~~
 
-**Первые строки результата из репозитория-примера (полная демобаза):**
+**Результат выполнения на demo-small (PostgreSQL 17.12):**
 
 ~~~text
  passenger_name
-------------------
- ALEKSEY ISAEV
- ANTON POPOV
- ARTEM BELOV
- EKATERINA ILINA
- EVGENIY GUSEV
- ILYA POPOV
- LEONID ORLOV
- NIKOLAY FOMIN
- PAVEL GUSEV
- VLADIMIR POPOV
+----------------
+ ALBERT BELOV
+ ALBERT BELOV
+ ALBERT BELOV
+ ALBERT BELOV
+ ALBERT FOMIN
+ ALBERT GUSEV
+ ALBERT ISAEV
+ ALBERT ISAEV
+ ALBERT POPOV
+ ALBERT POPOV
 (10 rows)
 ~~~
 
@@ -735,7 +743,7 @@ WHERE a.model = 'Boeing 777-300'
 ORDER BY r.departure_city, r.arrival_city;
 ~~~
 
-**Результат из репозитория-примера:**
+**Результат выполнения на demo-small:**
 
 ~~~text
  departure_city | arrival_city
@@ -757,7 +765,7 @@ WHERE departure_city = 'Москва'
 GROUP BY departure_city, arrival_city;
 ~~~
 
-**Результат из репозитория-примера:**
+**Результат выполнения на demo-small:**
 
 ~~~text
  departure_city | arrival_city    | routes_count
@@ -780,7 +788,7 @@ ORDER BY f.departure_city, f.arrival_city
 LIMIT 5;
 ~~~
 
-**Первые пять строк результата из репозитория-примера (полная демобаза):**
+**Первые пять строк результата на demo-small:**
 
 ~~~text
       departure_city      |       arrival_city       | max_ticket_price | min_ticket_price
@@ -812,27 +820,48 @@ FROM ranges
 ORDER BY level_no, min_sum;
 ~~~
 
-**Результат для набора из репозитория-примера:**
+**Результат выполнения на demo-small:**
 
 ~~~text
  min_sum | max_sum | level_no
----------+---------+---------
-       0 |  100000 |       1
-  100000 |  200000 |       1
-  200000 |  300000 |       1
-  100000 |  200000 |       2
-  200000 |  300000 |       2
-  300000 |  400000 |       2
-  200000 |  300000 |       3
-  300000 |  400000 |       3
-  400000 |  500000 |       3
-  300000 |  400000 |       4
-  400000 |  500000 |       4
-  500000 |  600000 |       4
-  400000 |  500000 |       5
-  500000 |  600000 |       5
-  600000 |  700000 |       5
-(15 rows)
+---------+---------+----------
+       0 |  100000 |        1
+  100000 |  200000 |        1
+  200000 |  300000 |        1
+  100000 |  200000 |        2
+  200000 |  300000 |        2
+  300000 |  400000 |        2
+  200000 |  300000 |        3
+  300000 |  400000 |        3
+  400000 |  500000 |        3
+  300000 |  400000 |        4
+  400000 |  500000 |        4
+  500000 |  600000 |        4
+  400000 |  500000 |        5
+  500000 |  600000 |        5
+  600000 |  700000 |        5
+  500000 |  600000 |        6
+  600000 |  700000 |        6
+  700000 |  800000 |        6
+  600000 |  700000 |        7
+  700000 |  800000 |        7
+  800000 |  900000 |        7
+  700000 |  800000 |        8
+  800000 |  900000 |        8
+  900000 | 1000000 |        8
+  800000 |  900000 |        9
+  900000 | 1000000 |        9
+ 1000000 | 1100000 |        9
+  900000 | 1000000 |       10
+ 1000000 | 1100000 |       10
+ 1100000 | 1200000 |       10
+ 1000000 | 1100000 |       11
+ 1100000 | 1200000 |       11
+ 1200000 | 1300000 |       11
+ 1100000 | 1200000 |       12
+ 1200000 | 1300000 |       12
+ 1200000 | 1300000 |       13
+(36 rows)
 ~~~
 
 ### Упражнение 19.2. Сравнение UNION ALL и UNION
@@ -854,7 +883,7 @@ FROM ranges
 ORDER BY min_sum;
 ~~~
 
-**Результат для репозитория-примера:**
+**Результат выполнения на demo-small:**
 
 ~~~text
  min_sum | max_sum
@@ -890,31 +919,32 @@ EXCEPT
 ORDER BY city;
 ~~~
 
-**Результат:** список городов из airports, которые не встречаются в arrival_city среди маршрутов из Москвы. В опубликованном репозитории-примере приведены SQL и объяснение EXCEPT, но таблица с конкретными строками результата не опубликована; поэтому здесь не подменяю её выдуманным списком.
-
-Для проверки смысла оператора на фиксированном маленьком наборе:
-
-~~~sql
-WITH airports(city) AS (
-    VALUES ('Москва'), ('Казань'), ('Сочи'), ('Тула')
-),
-routes(departure_city, arrival_city) AS (
-    VALUES ('Москва', 'Сочи')
-)
-(SELECT city FROM airports WHERE city <> 'Москва')
-EXCEPT
-(SELECT arrival_city FROM routes WHERE departure_city = 'Москва')
-ORDER BY city;
-~~~
-
-**Результат контрольного примера:**
+**Фактический результат выполнения на demo-small:**
 
 ~~~text
-  city
---------
- Казань
- Тула
-(2 rows)
+         city
+----------------------
+ Благовещенск
+ Иваново
+ Иркутск
+ Калуга
+ Когалым
+ Комсомольск-на-Амуре
+ Кызыл
+ Магадан
+ Нижнекамск
+ Новокузнецк
+ Стрежевой
+ Сургут
+ Удачный
+ Усть-Илимск
+ Усть-Кут
+ Ухта
+ Череповец
+ Чита
+ Якутск
+ Ярославль
+(20 rows)
 ~~~
 
 ### Упражнение 22. Города с несколькими аэропортами
@@ -931,7 +961,7 @@ JOIN bookings.airports AS aa USING (city)
 ORDER BY aa.city, aa.airport_name;
 ~~~
 
-**Результат из репозитория-примера:**
+**Результат выполнения на demo-small:**
 
 ~~~text
    city       | airport_code |      airport_name
@@ -944,7 +974,7 @@ ORDER BY aa.city, aa.airport_name;
 (5 rows)
 ~~~
 
-В исходном README образца отображалось ULV для обоих аэропортов Ульяновска. Здесь код второго аэропорта исправлен на ULY по справочнику демобазы.
+В демобазе у двух аэропортов Ульяновска разные коды: ULV и ULY.
 
 ### Упражнение 23. Количество упорядоченных пар различных городов
 
@@ -957,7 +987,7 @@ FROM cities AS c1
 JOIN cities AS c2 ON c1.city <> c2.city;
 ~~~
 
-**Результат для 101 уникального города в демобазе примера:**
+**Результат выполнения на demo-small (101 уникальный город):**
 
 ~~~text
  ordered_city_pairs
@@ -1163,7 +1193,7 @@ FROM ticket_flights_hw
 WHERE fare_conditions = 'Economy';
 ~~~
 
-**Результат подсчёта из репозитория-примера (полная демобаза):**
+**Результат подсчёта на demo-small:**
 
 ~~~text
  fare_conditions | count
@@ -1174,21 +1204,23 @@ WHERE fare_conditions = 'Economy';
 (3 rows)
 ~~~
 
-**Измерения времени из репозитория-примера:**
+**Фактическое время одного запуска EXPLAIN (ANALYZE, BUFFERS) на PostgreSQL 17.12:**
 
 ~~~text
+Строк в таблице: 1 045 726.
+
 До индекса:
-Comfort:  76, 63, 57, 56, 57 ms — среднее 61.8 ms
-Business: 56, 53, 58, 54, 55 ms — среднее 55.2 ms
-Economy:  63, 59, 63, 67, 59 ms — среднее 62.2 ms
+Comfort: 70.906 ms (17 291 строк)
+Business: 67.953 ms (107 642 строки)
+Economy: 121.005 ms (920 793 строки)
 
 После индекса:
-Comfort:  3, 3, 2, 2, 3 ms — среднее 2.6 ms
-Business: 9, 8, 8, 6, 7 ms — среднее 7.6 ms
-Economy:  40, 68, 43, 40, 43 ms — среднее 46.8 ms
+Comfort: 3.724 ms (17 291 строк, Bitmap Heap Scan)
+Business: 29.838 ms (107 642 строки, Bitmap Heap Scan)
+Economy: 120.683 ms (920 793 строки, Seq Scan)
 ~~~
 
-Это опубликованные измерения на большой базе и другом оборудовании. Их нельзя выдавать за benchmark demo-small или твоего Mac. Вывод из эксперимента: индекс заметно помогает при выборке малой доли строк; для Economy, занимающего большую часть таблицы, преимущество существенно меньше.
+Это один фактический запуск в CI, а не среднее нескольких повторов. Время зависит от кеша, нагрузки и оборудования. По плану видно, что индекс ускорил выборку Comfort и Business; для Economy планировщик оставил последовательное сканирование, поскольку выбирается большая часть таблицы.
 
 </details>
 
@@ -1350,7 +1382,7 @@ WHERE aircraft_code = 'CR2';
 ### Упражнение 3. План CTE
 
 ~~~sql
-EXPLAIN
+EXPLAIN (ANALYZE, BUFFERS)
 WITH city_from AS (
     SELECT DISTINCT city
     FROM bookings.airports
@@ -1361,26 +1393,30 @@ JOIN city_from AS a2
   ON a1.city <> a2.city;
 ~~~
 
-**Структура плана из репозитория-примера:**
+**Фактический план на demo-small:**
 
 ~~~text
-Aggregate
+Aggregate  (actual time=2.074..2.075 rows=1 loops=1)
+  Buffers: shared hit=2
   CTE city_from
-    -> HashAggregate
+    -> HashAggregate (actual time=0.036..0.043 rows=101 loops=1)
          Group Key: airports.city
-         -> Seq Scan on airports
-  -> Nested Loop
+         -> Seq Scan on airports (actual time=0.004..0.010 rows=104 loops=1)
+  -> Nested Loop (actual time=0.039..1.643 rows=10100 loops=1)
        Join Filter: (a1.city <> a2.city)
-       -> CTE Scan on city_from a1
-       -> CTE Scan on city_from a2
+       Rows Removed by Join Filter: 101
+       -> CTE Scan on city_from a1 (actual rows=101 loops=1)
+       -> CTE Scan on city_from a2 (actual rows=101 loops=101)
+Planning Time: 0.260 ms
+Execution Time: 2.141 ms
 ~~~
 
-Один раз вычисляется список уникальных городов, а затем он используется двумя CTE Scan. В PostgreSQL 12+ простые CTE могут встраиваться; для сравнения материализации в скрипте также приведены MATERIALIZED и NOT MATERIALIZED.
+План показывает однократное построение 101 уникального города через HashAggregate, затем два чтения результата CTE и 10 100 упорядоченных пар. Фактическое время этого запуска — 2.141 ms.
 
 ### Упражнение 6. Оконная функция и WindowAgg
 
 ~~~sql
-EXPLAIN
+EXPLAIN (ANALYZE, BUFFERS)
 SELECT airport_name,
        city,
        round(latitude::numeric, 2) AS ltd,
@@ -1394,25 +1430,29 @@ WHERE timezone IN ('Asia/Irkutsk', 'Asia/Krasnoyarsk')
 ORDER BY timezone, rank;
 ~~~
 
-**Структура плана из репозитория-примера:**
+**Фактический план на demo-small:**
 
 ~~~text
-Sort
+Incremental Sort (actual time=0.093..0.094 rows=13 loops=1)
   Sort Key: timezone, (rank() OVER (?))
-  -> WindowAgg
-       -> Sort
+  Presorted Key: timezone
+  -> WindowAgg (actual time=0.053..0.069 rows=13 loops=1)
+       -> Sort (actual time=0.041..0.042 rows=13 loops=1)
             Sort Key: timezone, latitude DESC
             -> Seq Scan on airports
                  Filter: timezone = ANY
                    ('{Asia/Irkutsk,Asia/Krasnoyarsk}'::text[])
+                 Rows Removed by Filter: 91
+Planning Time: 0.256 ms
+Execution Time: 0.132 ms
 ~~~
 
-WindowAgg вычисляет оконную функцию после сортировки строк по разделу и порядку окна.
+WindowAgg вычислил rank() для 13 аэропортов; перед ним выполнена сортировка по часовому поясу и широте. Итоговый Incremental Sort сохранил предварительную сортировку и упорядочил результат по timezone и rank. Фактическое время — 0.132 ms.
 
 ### Упражнение 8. Коррелированный подзапрос и LEFT JOIN
 
 ~~~sql
-EXPLAIN
+EXPLAIN (ANALYZE, BUFFERS)
 SELECT a.aircraft_code,
        a.model,
        (SELECT count(*)
@@ -1422,21 +1462,23 @@ FROM bookings.aircrafts AS a
 ORDER BY a.aircraft_code;
 ~~~
 
-**Структура плана для коррелированного подзапроса:**
+**Фактическая структура плана для коррелированного подзапроса:**
 
 ~~~text
-Sort
-  -> Seq Scan on aircrafts a
-       SubPlan
-         -> Aggregate
-              -> Seq Scan on routes r
+Sort (actual rows=9 loops=1)
+  -> Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
+       SubPlan 1
+         -> Aggregate (actual rows=1 loops=9)
+              -> Seq Scan on bookings.routes r
                    Filter: (r.aircraft_code = a.aircraft_code)
+                   actual rows=79 loops=9
+Execution Time: 0.664 ms
 ~~~
 
 Второй вариант — через соединение и группировку:
 
 ~~~sql
-EXPLAIN
+EXPLAIN (ANALYZE, BUFFERS)
 SELECT a.aircraft_code,
        a.model,
        count(r.aircraft_code) AS routes_count
@@ -1446,17 +1488,18 @@ GROUP BY a.aircraft_code, a.model
 ORDER BY a.aircraft_code;
 ~~~
 
-**Структура плана для JOIN:**
+**Фактическая структура плана для JOIN:**
 
 ~~~text
-Sort
-  -> HashAggregate
-       Group Key: a.aircraft_code, a.model
-       -> Hash Right Join
+Sort (actual rows=9 loops=1)
+  -> HashAggregate (actual rows=9 loops=1)
+       Group Key: a.aircraft_code
+       -> Hash Right Join (actual rows=711 loops=1)
             Hash Cond: (r.aircraft_code = a.aircraft_code)
-            -> Seq Scan on routes r
+            -> Seq Scan on bookings.routes r (actual rows=710 loops=1)
             -> Hash
-                 -> Seq Scan on aircrafts a
+                 -> Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
+Execution Time: 0.351 ms
 ~~~
 
 Это структурные схемы планов выполнения. Точные cost, actual time, rows, buffers и выбор Hash Join / Nested Loop зависят от версии PostgreSQL, размера базы и статистики. Для своей среды эти показатели нужно получать командой EXPLAIN (ANALYZE, BUFFERS).
@@ -1470,7 +1513,7 @@ Sort
 <details>
 <summary>🔽 Развернуть упражнения 12–18 и результаты 🔽</summary>
 
-Упражнения выполняются на базе ais после загрузки исходного adj_list.sql из архива пособия «Администрирование информационных систем». Результаты ниже соответствуют исходному дереву из учебного примера.
+SQL-файл sql/10_server_side.sql из проекта выполнен на PostgreSQL 17.12. Упражнения 12–18 относятся к отдельной учебной базе ais и исходному adj_list.sql; архив inf_sys_admin_prg.tgz в проверочном запуске получить не удалось, поэтому именно эти упражнения на ais повторно не запускались. Не выдаю приведённые далее контрольные таблицы за вывод CI.
 
 ### Упражнение 12. Просмотр исходных таблиц и представлений
 
@@ -1913,4 +1956,4 @@ final/
 - Руководство курса для macOS, приложенное к проекту: выбор demo-small, PostgreSQL 17/18, упражнения ДЗ 1–11.
 - [Документация PostgreSQL: типы, запросы и полнотекстовый поиск](https://www.postgresql.org/docs/current/).
 
-Числовые результаты запросов к авиабазе зависят от месячного набора рейсов и билетов. Планы и тайминги зависят от статистики и версии PostgreSQL. Результаты для временных учебных таблиц и пяти демонстрационных записей books относятся к данным, создаваемым непосредственно в соответствующих заданиях.
+Числа в запросах к авиабазе получены на demo-small от 13.10.2016. План и время выполнения относятся к PostgreSQL 17.12 в CI и могут отличаться при другой версии сервера, статистике, кеше или оборудовании. Результаты временных таблиц и пяти записей books воспроизводятся скриптами соответствующих заданий.
