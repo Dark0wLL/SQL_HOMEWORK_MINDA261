@@ -46,21 +46,32 @@ DELETE FROM test_serial_hw WHERE name = 'will be deleted';
 INSERT INTO test_serial_hw(name) VALUES ('after deletion');
 SELECT * FROM test_serial_hw ORDER BY id;
 
--- Exercise 12: ambiguous date input is interpreted according to DateStyle.
+-- Exercise 12: ambiguous date and timestamp input is interpreted according to DateStyle.
 SHOW datestyle;
 SET datestyle TO 'MDY';
-SELECT '05-18-2016'::date AS valid_mdy;
-DO $$
+SELECT '05-18-2016'::date AS valid_mdy_date,
+       '05-18-2016'::timestamp AS valid_mdy_timestamp;
+DO $
 BEGIN
     PERFORM '18-05-2016'::date;
     RAISE NOTICE 'The date was accepted with the current DateStyle.';
 EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'Expected parse error with MDY: %', SQLERRM;
+    RAISE NOTICE 'Expected date parse error with MDY: %', SQLERRM;
 END;
-$$;
-SELECT '2016-05-18'::date AS unambiguous_iso_date;
+$;
+DO $
+BEGIN
+    PERFORM '18-05-2016'::timestamp;
+    RAISE NOTICE 'The timestamp was accepted with the current DateStyle.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Expected timestamp parse error with MDY: %', SQLERRM;
+END;
+$;
+SELECT '2016-05-18'::date AS unambiguous_iso_date,
+       '2016-05-18 12:34:56'::timestamp AS unambiguous_iso_timestamp;
 SET datestyle TO 'Postgres, DMY';
-SELECT '18-05-2016'::date AS valid_dmy;
+SELECT '18-05-2016'::date AS valid_dmy_date,
+       '18-05-2016 12:34:56'::timestamp AS valid_dmy_timestamp;
 SET datestyle TO DEFAULT;
 SHOW datestyle;
 
