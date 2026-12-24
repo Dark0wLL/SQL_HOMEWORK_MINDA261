@@ -619,16 +619,22 @@ LIMIT 10;
 
 **Упражнение 7. Пары городов для Boeing 777-300**
 
+Чтобы не выводить пару городов дважды, соединяем маршрут с обратным маршрутом и выбираем одну сторону пары:
+
 ```sql
 SELECT DISTINCT r.departure_city, r.arrival_city
 FROM bookings.routes AS r
-JOIN bookings.aircrafts AS a USING (aircraft_code)
+JOIN bookings.routes AS rr
+  ON r.arrival_city = rr.departure_city
+ AND rr.arrival_city = r.departure_city
+JOIN bookings.aircrafts AS a
+  ON r.aircraft_code = a.aircraft_code
 WHERE a.model = 'Boeing 777-300'
-  AND r.departure_city < r.arrival_city
-ORDER BY r.departure_city, r.arrival_city;
+  AND r.arrival_city > rr.arrival_city
+ORDER BY r.departure_city;
 ```
 
-**Пример результата:**
+**Пример результата на полной демобазе:**
 
 ```text
  departure_city | arrival_city
@@ -639,6 +645,8 @@ ORDER BY r.departure_city, r.arrival_city;
  Москва         | Сочи
 (4 rows)
 ```
+
+На месячной `demo-small` количество направлений может отличаться.
 
 **Упражнение 9. Число маршрутов**
 
@@ -841,18 +849,18 @@ FROM homework.hw_aircrafts_log;
 В `RETURNING` можно перечислить столбцы и выражения, а затем передать их во внешний `INSERT` через CTE:
 
 ```sql
-WITH add_row AS (
-    INSERT INTO homework.hw_aircrafts_tmp
+WITH inserted_aircraft AS (
+    INSERT INTO homework.hw_aircrafts_tmp (aircraft_code, model, range)
     SELECT aircraft_code, model, range
     FROM bookings.aircrafts
     RETURNING aircraft_code, model, range,
-              current_timestamp AS log_timestamp,
+              current_timestamp AS log_time,
               'INSERT'::text AS operation
 )
 INSERT INTO homework.hw_aircrafts_log
-    (aircraft_code, model, range, log_timestamp, operation)
-SELECT aircraft_code, model, range, log_timestamp, operation
-FROM add_row;
+    (aircraft_code, model, range, log_time, operation)
+SELECT aircraft_code, model, range, log_time, operation
+FROM inserted_aircraft;
 ```
 
 **Результат при девяти самолётах в `bookings.aircrafts`:**
@@ -868,7 +876,7 @@ SELECT count(*) AS logged_rows
 FROM homework.hw_aircrafts_log;
 ```
 
-Если журнал перед опытом пуст, результат проверки — 9. Если в нём осталась строка от предыдущего упражнения, количество будет 10.
+В полном скрипте `sql/07_dml_cte_conflict.sql` перед этим выполняется упражнение 1, которое добавляет одну строку в журнал. Поэтому после запуска файла целиком проверка показывает 10 записей (1 + 9). Если запускать только это упражнение на пустом журнале, будет 9.
 
 **Упражнение 4. ON CONFLICT**
 
@@ -1325,6 +1333,9 @@ ROLLBACK;
 
 ```sql
 BEGIN;
+-- В пособии перед упражнением 16 таблицу сначала сокращают:
+SELECT delete_subtree((SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар'));
+SELECT delete_subtree((SELECT emp_nbr FROM personnel WHERE emp_name = 'Анна'));
 SELECT delete_and_promote_subtree((
     SELECT emp_nbr FROM personnel WHERE emp_name = 'Антон'
 ));
