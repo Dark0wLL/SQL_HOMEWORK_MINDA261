@@ -684,6 +684,11 @@ ORDER BY record_book, subject, acad_year, term;
 NOT NULL запрещает только SQL-значение NULL. Пустая строка '' — текстовое значение нулевой длины, поэтому она допустима. Проверим это на таблице students с атрибутами, использованными в учебнике.
 
 ~~~sql
+-- Таблица progress из предыдущего упражнения ссылается на students,
+-- поэтому сначала удаляем зависимую таблицу.
+DROP TABLE IF EXISTS homework.hw_progress CASCADE;
+DROP TABLE IF EXISTS homework.hw_students;
+
 CREATE TABLE homework.hw_students (
     record_book numeric(5) PRIMARY KEY,
     name text NOT NULL,
