@@ -62,7 +62,10 @@ jobs:
           test -n "$DUMP"
           echo "Restoring: $DUMP"
           createdb demo
-          psql -X -v ON_ERROR_STOP=1 -d postgres -f "$DUMP"
+          # The 2016 dump creates the public schema explicitly. PostgreSQL 17
+          # already has it in template0, so remove only that redundant DDL.
+          sed '/^CREATE SCHEMA public;$/d' "$DUMP" > "$RUNNER_TEMP/demo/demo_small_pg17.sql"
+          psql -X -v ON_ERROR_STOP=1 -d postgres -f "$RUNNER_TEMP/demo/demo_small_pg17.sql"
           psql -X -v ON_ERROR_STOP=1 -d postgres -c \
             "ALTER DATABASE demo SET search_path = bookings, public;"
           psql -X -v ON_ERROR_STOP=1 -d demo -c \
