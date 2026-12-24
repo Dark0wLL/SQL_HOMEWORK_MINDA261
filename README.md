@@ -396,19 +396,37 @@ NOTICE: Ожидаемая ошибка разбора при MDY: date/time fie
 
 ### Упражнение 15. Форматирование даты и времени
 
-Упражнение проверяет форматирование текущего значения времени с помощью to_char. Результат часов и минут зависит от момента запуска, поэтому ниже приведён пример одного запуска, а не фиксированная дата.
+В упражнении проверяются маски форматирования текущей временной отметки функцией to_char. Сначала приведены три шаблона из учебника, затем дополнительный пример с несколькими частями даты и времени.
 
 ~~~sql
-SELECT
-    current_timestamp AS original_value,
-    to_char(current_timestamp, 'HH24:MI:SS') AS time_24h,
-    to_char(current_timestamp, 'DD.MM.YYYY') AS date_ru,
-    to_char(current_timestamp, 'YYYY-MM-DD HH24:MI:SS') AS iso_like;
+SELECT to_char(current_timestamp, 'mi:ss') AS minute_and_second;
+SELECT to_char(current_timestamp, 'dd') AS day_of_month;
+SELECT to_char(current_timestamp, 'yyyy-mm-dd') AS date_iso;
+
+SELECT current_timestamp AS original_value,
+       to_char(current_timestamp, 'HH24:MI:SS') AS time_24h,
+       to_char(current_timestamp, 'DD.MM.YYYY') AS date_ru,
+       to_char(current_timestamp, 'YYYY-MM-DD HH24:MI:SS') AS iso_like;
 ~~~
 
 **Пример результата выполнения:**
 
 ~~~text
+ minute_and_second
+-------------------
+ 33:53
+(1 row)
+
+ day_of_month
+--------------
+ 24
+(1 row)
+
+  date_iso
+------------
+ 2026-12-24
+(1 row)
+
         original_value         | time_24h |  date_ru   |      iso_like
 -------------------------------+----------+------------+---------------------
  2026-12-24 11:33:53.577262+00 | 11:33:53 | 24.12.2026 | 2026-12-24 11:33:53
@@ -534,27 +552,14 @@ ORDER BY pilot_name;
 ------------+-------------+-----------+-----------+-----------+-----------
  Boris      | {3,5,6}     | котлета   | сосиска   | котлета   | сосиска
  Ivan       | {1,3,5,6,7} | сосиска   | котлета   | сосиска   | котлета
- Pavel      | {2,5}       | сосиска   | котлета   | сосиска   | котлета
- Petr       | {1,2,5,7}   | котлета   | сосиска   | котлета   | сосиска
-(4 rows)
-~~~
+ Pavel      | {2,5}       |### Упражнение 35. Операции с JSONB
 
-**Результат после UPDATE:**
-
-~~~text
-UPDATE 1
- pilot_name | meal_day1
-------------+-----------
- Boris      | котлета
- Ivan       | йогурт
- Pavel      | сосиска
- Petr       | котлета
-(4 rows)
-~~~
-
-### Упражнение 35. Операции с JSONB
+В соответствии с заданием оператором || добавляем новый ключ и соответствующее ему значение в уже существующий JSONB-объект. Дополнительно показаны замена существующего ключа и поведение оператора для массивов.
 
 ~~~sql
+SELECT '{ "sports": "хоккей" }'::jsonb
+       || '{ "trips": 5 }'::jsonb AS added_key;
+
 SELECT '{"model":"A320", "range":6100}'::jsonb
        || '{"range":6300, "winglets":true}'::jsonb AS merged_jsonb;
 
@@ -565,7 +570,25 @@ SELECT '{"features":["wifi"]}'::jsonb
 **Результат:**
 
 ~~~text
+             added_key
+---------------------------------
+ {"trips": 5, "sports": "хоккей"}
+(1 row)
+
                   merged_jsonb
+--------------------------------------------------------
+ {"model": "A320", "range": 6300, "winglets": true}
+(1 row)
+
+ arrays_are_replaced_at_top_level
+----------------------------------
+ {"features": ["usb"]}
+(1 row)
+~~~
+
+Новый ключ добавляется к объекту. Если ключ уже существует, значение справа заменяет значение слева; при объединении массивов на верхнем уровне массив справа заменяет массив слева.
+
+               merged_jsonb
 --------------------------------------------------------
  {"model": "A320", "range": 6300, "winglets": true}
 (1 row)
