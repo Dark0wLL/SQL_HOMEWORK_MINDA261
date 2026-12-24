@@ -159,13 +159,13 @@ CREATE OR REPLACE VIEW homework.hw_passenger_ticket_info AS
 SELECT t.ticket_no, t.passenger_name, tf.flight_id,
        tf.fare_conditions, tf.amount
 FROM bookings.tickets AS t
-JOIN bookings.ticket_flights AS tf USING (ticket_no);
+JOIN bookings.ticket_flights AS tf ON tf.ticket_no = t.ticket_no;
 
 CREATE OR REPLACE VIEW homework.hw_cashier_booking_summary AS
 SELECT b.book_ref, b.book_date, b.total_amount,
        count(t.ticket_no) AS tickets_count
 FROM bookings.bookings AS b
-LEFT JOIN bookings.tickets AS t USING (book_ref)
+LEFT JOIN bookings.tickets AS t ON t.book_ref = tf.book_ref
 GROUP BY b.book_ref, b.book_date, b.total_amount;
 
 -- Explicit vertical and horizontal view examples.
