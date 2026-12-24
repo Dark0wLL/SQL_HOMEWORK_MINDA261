@@ -343,7 +343,7 @@ SELECT '18-05-2016'::date AS valid_dmy;
 ```text
   valid_dmy
 ------------
- 2016-05-18
+ 18-05-2016
 (1 row)
 ```
 
@@ -624,7 +624,7 @@ SELECT DISTINCT r.departure_city, r.arrival_city
 FROM bookings.routes AS r
 JOIN bookings.aircrafts AS a USING (aircraft_code)
 WHERE a.model = 'Boeing 777-300'
-  AND r.departure_city > r.arrival_city
+  AND r.departure_city < r.arrival_city
 ORDER BY r.departure_city, r.arrival_city;
 ```
 
@@ -973,18 +973,34 @@ SELECT * FROM homework.hw_aircrafts_tx ORDER BY aircraft_code;
 (3 rows)
 ```
 
-**Упражнение 2. Сессия 1 обновляет, сессия 2 удаляет.** Выполните UPDATE в первой сессии, DELETE во второй, затем в первой выполните COMMIT:
+**Упражнение 2. Сессия 1 обновляет, сессия 2 удаляет.** Откройте две вкладки терминала. В первой выполните два UPDATE и пока не фиксируйте транзакцию:
 
 ```sql
 -- Сессия 1
 BEGIN;
 UPDATE homework.hw_aircrafts_tx SET range = 2100 WHERE aircraft_code = 'CN1';
 UPDATE homework.hw_aircrafts_tx SET range = 1900 WHERE aircraft_code = 'CR2';
-COMMIT;
+```
 
--- Сессия 2 (запустить после двух UPDATE, до COMMIT в сессии 1)
+Во второй вкладке запустите DELETE — команда будет ждать завершения первой транзакции:
+
+```sql
+-- Сессия 2
 BEGIN;
 DELETE FROM homework.hw_aircrafts_tx WHERE range < 2000;
+```
+
+Теперь в сессии 1 выполните COMMIT:
+
+```sql
+-- Сессия 1
+COMMIT;
+```
+
+После продолжения DELETE зафиксируйте вторую транзакцию:
+
+```sql
+-- Сессия 2
 COMMIT;
 ```
 
@@ -998,15 +1014,28 @@ DELETE 1
 
 **Упражнение 3. Два абсолютных UPDATE одной строки**
 
+Сессия 1:
+
 ```sql
--- Сессия 1
 BEGIN;
 UPDATE homework.hw_aircrafts_tx SET range = 2100 WHERE aircraft_code = 'CR2';
+```
 
--- Сессия 2: команда ждёт блокировку, затем записывает 2500
+Сессия 2 (команда UPDATE ожидает освобождения блокировки):
+
+```sql
 BEGIN;
 UPDATE homework.hw_aircrafts_tx SET range = 2500 WHERE aircraft_code = 'CR2';
-COMMIT; -- сначала завершить сессию 1, затем сессию 2
+```
+
+Сначала завершите сессию 1, затем сессию 2:
+
+```sql
+-- Сессия 1
+COMMIT;
+
+-- Сессия 2
+COMMIT;
 ```
 
 **Результат при указанном порядке фиксации:**
