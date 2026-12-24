@@ -1,0 +1,76 @@
+erDiagram
+    AIRCRAFT_MODEL ||--o{ AIRCRAFT : defines
+    AIRCRAFT ||--o{ INSPECTION : undergoes
+    EMPLOYEE ||--o{ INSPECTION : performs
+    INSPECTION ||--o{ DEFECT : detects
+    AIRCRAFT ||--o{ WORK_ORDER : serviced_by
+    MAINTENANCE_TYPE ||--o{ WORK_ORDER : classifies
+    DEFECT o|--o| WORK_ORDER : resolved_by
+    WORK_ORDER ||--o{ WORK_ORDER_EMPLOYEE : assigned
+    EMPLOYEE ||--o{ WORK_ORDER_EMPLOYEE : participates
+    WORK_ORDER ||--o{ WORK_ORDER_PART : consumes
+    SPARE_PART ||--o{ WORK_ORDER_PART : used
+
+    AIRCRAFT_MODEL {
+        bigint model_id PK
+        varchar manufacturer
+        varchar model_name
+    }
+    AIRCRAFT {
+        bigint aircraft_id PK
+        bigint model_id FK
+        varchar registration_number UK
+        smallint manufacture_year
+        varchar technical_status
+        date next_maintenance_date
+    }
+    EMPLOYEE {
+        bigint employee_id PK
+        varchar full_name
+        varchar job_title
+        varchar phone
+        varchar email
+    }
+    MAINTENANCE_TYPE {
+        bigint maintenance_type_id PK
+        varchar type_name
+        integer standard_interval_days
+    }
+    INSPECTION {
+        bigint inspection_id PK
+        bigint aircraft_id FK
+        bigint employee_id FK
+        timestamptz inspected_at
+        varchar result
+    }
+    DEFECT {
+        bigint defect_id PK
+        bigint inspection_id FK
+        text description
+        varchar severity
+        varchar status
+    }
+    WORK_ORDER {
+        bigint work_order_id PK
+        bigint aircraft_id FK
+        bigint maintenance_type_id FK
+        bigint defect_id FK
+        date planned_date
+        varchar status
+    }
+    WORK_ORDER_EMPLOYEE {
+        bigint work_order_id PK, FK
+        bigint employee_id PK, FK
+        varchar assignment_role
+    }
+    SPARE_PART {
+        bigint spare_part_id PK
+        varchar part_number UK
+        varchar part_name
+        numeric stock_quantity
+    }
+    WORK_ORDER_PART {
+        bigint work_order_id PK, FK
+        bigint spare_part_id PK, FK
+        numeric quantity_used
+    }
