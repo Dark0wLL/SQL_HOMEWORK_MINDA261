@@ -93,6 +93,47 @@ jobs:
           run_sql sql/04_data_types.sql
           run_sql sql/05_ddl_views.sql
           run_sql sql/06_queries.sql
+
+          {
+            echo
+            echo "==================== README check: airports in cities with multiple airports ===================="
+            psql -X -v ON_ERROR_STOP=1 -d demo -c "
+              SELECT aa.city, aa.airport_code, aa.airport_name
+              FROM (
+                  SELECT city
+                  FROM bookings.airports
+                  GROUP BY city
+                  HAVING count(*) > 1
+              ) AS cities
+              JOIN bookings.airports AS aa USING (city)
+              ORDER BY aa.city, aa.airport_name;"
+            echo
+            echo "==================== README check: CTE self join plan ===================="
+            psql -X -v ON_ERROR_STOP=1 -d demo -c "
+              EXPLAIN (ANALYZE, BUFFERS)
+              WITH city_from AS (
+                  SELECT DISTINCT city FROM bookings.airports
+              )
+              SELECT count(*)
+              FROM city_from AS a1
+              JOIN city_from AS a2 ON a1.city <> a2.city;"
+            echo
+            echo "==================== README check: window rank plan ===================="
+            psql -X -v ON_ERROR_STOP=1 -d demo -c "
+              EXPLAIN (ANALYZE, BUFFERS)
+              SELECT airport_name,
+                     city,
+                     round(latitude::numeric, 2) AS ltd,
+                     timezone,
+                     rank() OVER (
+                         PARTITION BY timezone
+                         ORDER BY latitude DESC
+                     )
+              FROM bookings.airports
+              WHERE timezone IN ('Asia/Irkutsk', 'Asia/Krasnoyarsk')
+              ORDER BY timezone, rank;"
+          } 2>&1 | tee -a "$LOG"
+
           run_sql sql/07_dml_cte_conflict.sql
           run_sql sql/08_indexes.sql
           run_sql sql/10_query_plans.sql
