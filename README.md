@@ -308,13 +308,13 @@ INSERT INTO test_serial_hw(name) VALUES ('первая запись');
 INSERT INTO test_serial_hw(id, name) VALUES (2, 'id задан вручную');
 
 -- Следующее значение sequence совпадает с уже занятым id=2.
-DO $
+DO $$
 BEGIN
     INSERT INTO test_serial_hw(name) VALUES ('ожидаемый конфликт sequence');
 EXCEPTION WHEN unique_violation THEN
     RAISE NOTICE 'Ожидаемый конфликт: nextval выдал уже занятый id=2.';
 END;
-$;
+$$;
 
 INSERT INTO test_serial_hw(name) VALUES ('после конфликта');
 INSERT INTO test_serial_hw(name) VALUES ('будет удалена');
@@ -440,7 +440,7 @@ SELECT date '2016-01-31' + interval '1 month' AS january_plus_month,
 ~~~sql
 CREATE TEMP TABLE test_bool_hw (a boolean, b text);
 
-DO $
+DO $$
 DECLARE
     v_sql text;
 BEGIN
@@ -466,7 +466,7 @@ BEGIN
         END;
     END LOOP;
 END;
-$;
+$$;
 
 SELECT * FROM test_bool_hw;
 ~~~
@@ -606,13 +606,13 @@ INSERT INTO homework.hw_progress VALUES
     (1, 'SQL', 'экзамен', 5),
     (2, 'SQL', 'зачет', 1);
 
-DO $
+DO $$
 BEGIN
     INSERT INTO homework.hw_progress VALUES (3, 'SQL', 'зачет', 5);
 EXCEPTION WHEN check_violation THEN
     RAISE NOTICE 'Ожидаемо: CHECK запретил недопустимую оценку для зачёта.';
 END;
-$;
+$$;
 
 SELECT * FROM homework.hw_progress ORDER BY student_id;
 ~~~
@@ -643,13 +643,13 @@ CREATE TABLE homework.hw_students (
 
 INSERT INTO homework.hw_students VALUES (1, 'Анна');
 
-DO $
+DO $$
 BEGIN
     INSERT INTO homework.hw_students VALUES (2, '   ');
 EXCEPTION WHEN check_violation THEN
     RAISE NOTICE 'Ожидаемо: CHECK запрещает пустое имя или пробелы.';
 END;
-$;
+$$;
 
 SELECT * FROM homework.hw_students;
 ~~~
@@ -699,6 +699,12 @@ FROM information_schema.views
 WHERE table_schema = 'homework'
   AND table_name LIKE 'hw_%'
 ORDER BY table_name;
+
+-- Check the contents of every view with a small deterministic sample.
+SELECT * FROM homework.hw_pilot_flight_schedule ORDER BY flight_id LIMIT 1;
+SELECT * FROM homework.hw_dispatcher_flight_status ORDER BY flight_id LIMIT 1;
+SELECT * FROM homework.hw_passenger_ticket_info ORDER BY ticket_no, flight_id LIMIT 1;
+SELECT * FROM homework.hw_cashier_booking_summary ORDER BY book_ref LIMIT 1;
 ~~~
 
 **Результат проверки созданных представлений:**
@@ -717,8 +723,31 @@ ORDER BY table_name;
 
 ### Упражнение 18. JSONB в таблице самолётов
 
+Для безопасного эксперимента используется копия таблицы aircrafts: исходные данные учебной базы не изменяются. В копии создаётся JSONB-столбец, задаётся проверка, что в нём хранится JSON-объект, и записываются характеристики Airbus A320-200.
+
 ~~~sql
+DROP TABLE IF EXISTS homework.hw_aircrafts_json;
+CREATE TABLE homework.hw_aircrafts_json AS
+SELECT aircraft_code, model, range, '{}'::jsonb AS specifications
+FROM bookings.aircrafts;
+
+ALTER TABLE homework.hw_aircrafts_json
+    ALTER COLUMN specifications SET NOT NULL,
+    ADD CONSTRAINT hw_aircrafts_spec_object
+    CHECK (jsonb_typeof(specifications) = 'object');
+
+UPDATE homework.hw_aircrafts_json
+SET specifications = '{
+    "crew": 2,
+    "engines": {"type": "IAE V2500", "num": 2}
+}'::jsonb
+WHERE aircraft_code = '320';
+
 SELECT model, specifications
+FROM homework.hw_aircrafts_json
+WHERE aircraft_code = '320';
+
+SELECT model, specifications -> 'engines' AS engines
 FROM homework.hw_aircrafts_json
 WHERE aircraft_code = '320';
 
@@ -730,20 +759,23 @@ WHERE aircraft_code = '320';
 **Результат:**
 
 ~~~text
-      model      |                         specifications
------------------+---------------------------------------------------------------
+      model      |                     specifications
+-----------------+---------------------------------------------------------
  Airbus A320-200 | {"crew": 2, "engines": {"num": 2, "type": "IAE V2500"}}
 (1 row)
 
+      model      |             engines
+-----------------+---------------------------------
+ Airbus A320-200 | {"num": 2, "type": "IAE V2500"}
+(1 row)
+
       model      | engine_type
------------------+----------------
+-----------------+-------------
  Airbus A320-200 | "IAE V2500"
 (1 row)
 ~~~
 
-Работа выполняется с копией таблицы; исходная bookings.aircrafts не изменяется.
-
-</details>
+В JSONB объекте можно обратиться к вложенному объекту оператором ->, а к элементу по пути — оператором #>.</details>
 
 ---
 
@@ -787,9 +819,13 @@ LIMIT 10;
 ~~~sql
 SELECT DISTINCT r.departure_city, r.arrival_city
 FROM bookings.routes AS r
-JOIN bookings.aircrafts AS a USING (aircraft_code)
+JOIN bookings.routes AS rr
+  ON r.arrival_city = rr.departure_city
+ AND rr.arrival_city = r.departure_city
+JOIN bookings.aircrafts AS a
+  ON r.aircraft_code = a.aircraft_code
 WHERE a.model = 'Boeing 777-300'
-  AND r.departure_city < r.arrival_city
+  AND r.arrival_city > rr.arrival_city
 ORDER BY r.departure_city, r.arrival_city;
 ~~~
 
@@ -834,11 +870,10 @@ SELECT f.departure_city,
 FROM bookings.flights_v AS f
 LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
 GROUP BY f.departure_city, f.arrival_city
-ORDER BY f.departure_city, f.arrival_city
-LIMIT 5;
+ORDER BY f.departure_city, f.arrival_city;
 ~~~
 
-**Первые пять строк результата на demo-small:**
+**Результат на demo-small:** 516 направлений. Ниже показаны первые пять строк полного результата.
 
 ~~~text
       departure_city      |       arrival_city       | max_ticket_price | min_ticket_price
@@ -916,7 +951,26 @@ ORDER BY level_no, min_sum;
 
 ### Упражнение 19.2. Сравнение UNION ALL и UNION
 
-В версии для сравнения убираем level_no из результата: тогда UNION удаляет повторяющиеся диапазоны.
+Сначала в точности повторяется запрос из упражнения 19.1: те же начальные строки, те же столбцы, то же рекурсивное выражение. Меняется только UNION ALL на UNION.
+
+~~~sql
+WITH RECURSIVE ranges(min_sum, max_sum, level_no) AS (
+    VALUES (0::numeric, 100000::numeric, 1),
+           (100000::numeric, 200000::numeric, 1),
+           (200000::numeric, 300000::numeric, 1)
+    UNION
+    SELECT min_sum + 100000, max_sum + 100000, level_no + 1
+    FROM ranges
+    WHERE max_sum < (SELECT max(total_amount) FROM bookings.bookings)
+)
+SELECT min_sum, max_sum, level_no
+FROM ranges
+ORDER BY level_no, min_sum;
+~~~
+
+**Результат:** те же 36 строк, что и при UNION ALL. В данной рекурсии строки с одинаковыми границами диапазона, но разными level_no не являются полными дублями. Поэтому UNION не удаляет их.
+
+**Дополнительный эксперимент:** если убрать level_no из набора столбцов, UNION начинает устранять повторные пары диапазонов. В этом отдельном запросе остаётся 13 уникальных диапазонов:
 
 ~~~sql
 WITH RECURSIVE ranges(min_sum, max_sum) AS (
@@ -932,8 +986,6 @@ SELECT min_sum, max_sum
 FROM ranges
 ORDER BY min_sum;
 ~~~
-
-**Результат выполнения на demo-small:**
 
 ~~~text
  min_sum | max_sum
@@ -953,8 +1005,6 @@ ORDER BY min_sum;
  1200000 | 1300000
 (13 rows)
 ~~~
-
-Здесь исправлено важное отличие от предыдущей версии решения: если оставить level_no в строке, то повторы диапазонов на разных уровнях уже не являются полными дублями и UNION их не убирает.
 
 ### Упражнение 21. EXCEPT — города без рейсов из Москвы
 
@@ -1055,9 +1105,21 @@ JOIN cities AS c2 ON c1.city <> c2.city;
 <details>
 <summary>🔽 Развернуть решение и результаты 🔽</summary>
 
+Все объекты имеют префикс hw_ и создаются в схеме homework, чтобы не изменять исходные таблицы учебной базы.
+
 ### Упражнение 1. DEFAULT current_timestamp в журнале
 
 ~~~sql
+CREATE SCHEMA IF NOT EXISTS homework;
+
+DROP TABLE IF EXISTS homework.hw_aircrafts_tmp;
+DROP TABLE IF EXISTS homework.hw_aircrafts_log;
+
+CREATE TABLE homework.hw_aircrafts_tmp AS
+SELECT aircraft_code, model, range
+FROM bookings.aircrafts
+WITH NO DATA;
+
 CREATE TABLE homework.hw_aircrafts_log (
     aircraft_code char(3) NOT NULL,
     model text NOT NULL,
@@ -1066,26 +1128,28 @@ CREATE TABLE homework.hw_aircrafts_log (
     operation text NOT NULL
 );
 
+-- log_time намеренно не передаётся: применяется DEFAULT.
 INSERT INTO homework.hw_aircrafts_log
     (aircraft_code, model, range, operation)
 VALUES ('SU9', 'Sukhoi SuperJet-100', 3000, 'INSERT');
 
-SELECT aircraft_code, model, range, operation
-FROM homework.hw_aircrafts_log;
+SELECT * FROM homework.hw_aircrafts_log;
 ~~~
 
-**Результат:**
+**Пример результата:**
 
 ~~~text
- aircraft_code |        model        | range | operation
----------------+---------------------+-------+-----------
- SU9           | Sukhoi SuperJet-100 |  3000 | INSERT
+ aircraft_code |        model        | range |           log_time            | operation
+---------------+---------------------+-------+-------------------------------+----------
+ SU9           | Sukhoi SuperJet-100 |  3000 | 2026-12-24 11:33:54.263358+00 | INSERT
 (1 row)
 ~~~
 
-Значение log_time добавляется автоматически. Оно опущено в выводе, чтобы временная метка не мешала сравнению.
+Значение log_time добавляется сервером автоматически. Метка времени будет отличаться при каждом запуске.
 
 ### Упражнение 2. INSERT ... RETURNING и CTE
+
+Таблица homework.hw_aircrafts_tmp была создана в упражнении 1 с той же структурой, что и bookings.aircrafts, но без строк. CTE передаёт возвращённые INSERT строки в журнал одним SQL-оператором.
 
 ~~~sql
 WITH inserted_aircraft AS (
@@ -1105,7 +1169,7 @@ SELECT count(*) AS logged_rows
 FROM homework.hw_aircrafts_log;
 ~~~
 
-**Результат для девяти самолётов в старой демобазе:** одна строка журнала из упражнения 1 и девять строк из CTE.
+**Результат для девяти самолётов:**
 
 ~~~text
 INSERT 0 9
@@ -1116,9 +1180,13 @@ INSERT 0 9
 (1 row)
 ~~~
 
+Десять строк журнала состоят из одной записи упражнения 1 и девяти записей, созданных CTE.
+
 ### Упражнение 4. Обработка конфликта ON CONFLICT
 
 ~~~sql
+DROP TABLE IF EXISTS homework.hw_seats_conflict;
+
 CREATE TABLE homework.hw_seats_conflict (
     aircraft_code char(3) NOT NULL,
     seat_no varchar(4) NOT NULL,
@@ -1131,6 +1199,7 @@ INSERT INTO homework.hw_seats_conflict
 SELECT aircraft_code, seat_no, fare_conditions
 FROM bookings.seats;
 
+-- Вариант 1: указание конфликтующих ключевых столбцов.
 INSERT INTO homework.hw_seats_conflict
     (aircraft_code, seat_no, fare_conditions)
 SELECT aircraft_code, seat_no, fare_conditions
@@ -1139,6 +1208,7 @@ ORDER BY aircraft_code, seat_no
 LIMIT 1
 ON CONFLICT (aircraft_code, seat_no) DO NOTHING;
 
+-- Вариант 2: указание имени ограничения.
 INSERT INTO homework.hw_seats_conflict
     (aircraft_code, seat_no, fare_conditions)
 SELECT aircraft_code, seat_no, fare_conditions
@@ -1146,16 +1216,25 @@ FROM bookings.seats
 ORDER BY aircraft_code, seat_no
 LIMIT 1
 ON CONFLICT ON CONSTRAINT hw_seats_conflict_pkey DO NOTHING;
+
+SELECT count(*) AS seat_rows_after_ignored_conflicts
+FROM homework.hw_seats_conflict;
 ~~~
 
-**Результат обеих вставок:** выбранное место уже присутствует в копии таблицы, поэтому конфликт игнорируется.
+**Результат:**
 
 ~~~text
+INSERT 0 1339
 INSERT 0 0
 INSERT 0 0
+
+ seat_rows_after_ignored_conflicts
+-----------------------------------
+                              1339
+(1 row)
 ~~~
 
-Первый вариант указывает ключевые столбцы, второй — имя ограничения составного первичного ключа.
+Обе повторные вставки игнорируются, поскольку выбранное место уже присутствует и конфликтует с составным первичным ключом.
 
 </details>
 
