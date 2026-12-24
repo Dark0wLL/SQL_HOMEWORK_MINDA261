@@ -340,19 +340,45 @@ SELECT * FROM test_serial_hw ORDER BY id;
 
 ### Упражнение 12. Формат даты DateStyle
 
-Порядок ввода даты зависит от поля DateStyle. При MDY строка с днём 18 не может быть разобрана как месяц-день-год; ISO-порядок YYYY-MM-DD остаётся однозначным. Учебник отдельно предлагает повторить те же эксперименты для типа timestamp.
+Порядок ввода даты задаётся параметром DateStyle. Эксперимент охватывает оба типа — date и timestamp — и показывает, что порядок DMY/MDY влияет на неоднозначный ввод, тогда как ISO-формат YYYY-MM-DD универсален. В конце проверяется формат вывода Postgres, DMY.
 
 ~~~sql
+-- Для воспроизводимости явно начинаем с ISO, DMY.
+SET datestyle TO 'ISO, DMY';
 SHOW datestyle;
 
+SELECT '18-05-2016'::date AS dmy_date;
+SELECT '18-05-2016 12:34:56'::timestamp AS dmy_timestamp;
+
+DO $$
+BEGIN
+    PERFORM '05-18-2016'::date;
+    RAISE NOTICE 'Неожиданно принято при DMY.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Ожидаемая ошибка разбора date при DMY: %', SQLERRM;
+END;
+$$;
+
+DO $$
+BEGIN
+    PERFORM '05-18-2016'::timestamp;
+    RAISE NOTICE 'Неожиданно принято для timestamp при DMY.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Ожидаемая ошибка разбора timestamp при DMY: %', SQLERRM;
+END;
+$$;
+
+-- Универсальный ISO-ввод.
+SELECT '2016-05-18'::date AS iso_date,
+       '2016-05-18 12:34:56'::timestamp AS iso_timestamp;
+
 SET datestyle TO 'MDY';
-SELECT '05-18-2016'::date AS valid_mdy_date,
-       '05-18-2016'::timestamp AS valid_mdy_timestamp;
+SHOW datestyle;
 
 DO $$
 BEGIN
     PERFORM '18-05-2016'::date;
-    RAISE NOTICE 'Дата неожиданно принята при MDY.';
+    RAISE NOTICE 'Неожиданно принято при MDY.';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Ожидаемая ошибка разбора date при MDY: %', SQLERRM;
 END;
@@ -361,46 +387,26 @@ $$;
 DO $$
 BEGIN
     PERFORM '18-05-2016'::timestamp;
-    RAISE NOTICE 'Временная отметка неожиданно принята при MDY.';
+    RAISE NOTICE 'Неожиданно принято для timestamp при MDY.';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Ожидаемая ошибка разбора timestamp при MDY: %', SQLERRM;
 END;
 $$;
 
-SELECT '2016-05-18'::date AS unambiguous_iso_date,
-       '2016-05-18 12:34:56'::timestamp AS unambiguous_iso_timestamp;
+SELECT '05-18-2016'::date AS mdy_date,
+       '05-18-2016 12:34:56'::timestamp AS mdy_timestamp;
 
 SET datestyle TO 'Postgres, DMY';
-SELECT '18-05-2016'::date AS valid_dmy_date,
-       '18-05-2016 12:34:56'::timestamp AS valid_dmy_timestamp;
+SHOW datestyle;
+SELECT '18-05-2016'::date AS postgres_dmy_date,
+       '18-05-2016 12:34:56'::timestamp AS postgres_dmy_timestamp;
 
+-- Восстанавливаем исходное значение параметра.
 SET datestyle TO DEFAULT;
 SHOW datestyle;
 ~~~
 
-**Результат на контрольном запуске:**
-
-~~~text
- DateStyle
------------
- ISO, MDY
-(1 row)
-
-NOTICE: Ожидаемая ошибка разбора date при MDY: date/time field value out of range: "18-05-2016"
-NOTICE: Ожидаемая ошибка разбора timestamp при MDY: date/time field value out of range: "18-05-2016"
-
- valid_dmy_date | valid_dmy_timestamp
-----------------+---------------------
- 18-05-2016     | 18-05-2016 12:34:56
-(1 row)
-
- DateStyle
------------
- ISO, MDY
-(1 row)
-~~~
-
-При формате вывода ISO дата представляется как YYYY-MM-DD, даже если на входе использовался MDY или DMY. Для формата вывода Postgres порядок отображения компонентов даты следует DMY.
+**Пояснение результата:** при ISO, DMY успешно разбирается дата 18-05-2016, а 05-18-2016 вызывает ошибку. При MDY ситуация меняется на противоположную. Запись 2016-05-18 принимается при обоих порядках. В режиме вывода Postgres, DMY дата отображается в порядке день-месяц-год. Аналогичные правила применяются к timestamp.
 
 ### Упражнение 15. Форматирование даты и времени
 
