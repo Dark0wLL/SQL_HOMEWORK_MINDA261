@@ -919,7 +919,7 @@ GROUP BY departure_city, arrival_city;
 (1 row)
 ~~~
 
-### Упражнение 13. Направления без проданных билетов
+### Упражнение 13. Все направления, включая направления без проданных билетов
 
 ~~~sql
 SELECT f.departure_city,
@@ -932,7 +932,7 @@ GROUP BY f.departure_city, f.arrival_city
 ORDER BY f.departure_city, f.arrival_city;
 ~~~
 
-**Результат на demo-small:** 516 направлений. Ниже показаны первые пять строк полного результата.
+**Результат на demo-small:** 516 направлений. Ниже показаны первые пять строк полного результата. Для направлений без проданных билетов оба агрегата `MAX(tf.amount)` и `MIN(tf.amount)` равны `NULL`. Если нужен только список таких направлений, к этому запросу можно добавить `HAVING count(tf.flight_id) = 0`.
 
 ~~~text
       departure_city      |       arrival_city       | max_ticket_price | min_ticket_price
