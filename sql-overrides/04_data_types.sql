@@ -46,32 +46,67 @@ DELETE FROM test_serial_hw WHERE name = 'will be deleted';
 INSERT INTO test_serial_hw(name) VALUES ('after deletion');
 SELECT * FROM test_serial_hw ORDER BY id;
 
--- Exercise 12: ambiguous date and timestamp input is interpreted according to DateStyle.
+-- Exercise 12: input/output order for date and timestamp via DateStyle.
+-- Start explicitly from ISO, DMY so the demo is independent of server defaults.
+SET datestyle TO 'ISO, DMY';
 SHOW datestyle;
+
+SELECT '18-05-2016'::date AS dmy_date;
+SELECT '18-05-2016 12:34:56'::timestamp AS dmy_timestamp;
+
+DO $$
+BEGIN
+    PERFORM '05-18-2016'::date;
+    RAISE NOTICE 'Unexpected success with DMY input.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Expected parse error for date under DMY: %', SQLERRM;
+END;
+$$;
+
+DO $$
+BEGIN
+    PERFORM '05-18-2016'::timestamp;
+    RAISE NOTICE 'Unexpected success with DMY timestamp input.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Expected parse error for timestamp under DMY: %', SQLERRM;
+END;
+$$;
+
+-- ISO input is accepted independently of DateStyle.
+SELECT '2016-05-18'::date AS iso_date,
+       '2016-05-18 12:34:56'::timestamp AS iso_timestamp;
+
 SET datestyle TO 'MDY';
-SELECT '05-18-2016'::date AS valid_mdy_date,
-       '05-18-2016'::timestamp AS valid_mdy_timestamp;
+SHOW datestyle;
+
 DO $$
 BEGIN
     PERFORM '18-05-2016'::date;
-    RAISE NOTICE 'The date was accepted with the current DateStyle.';
+    RAISE NOTICE 'Unexpected success with MDY input.';
 EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'Expected date parse error with MDY: %', SQLERRM;
+    RAISE NOTICE 'Expected parse error for date under MDY: %', SQLERRM;
 END;
 $$;
+
 DO $$
 BEGIN
     PERFORM '18-05-2016'::timestamp;
-    RAISE NOTICE 'The timestamp was accepted with the current DateStyle.';
+    RAISE NOTICE 'Unexpected success with MDY timestamp input.';
 EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'Expected timestamp parse error with MDY: %', SQLERRM;
+    RAISE NOTICE 'Expected parse error for timestamp under MDY: %', SQLERRM;
 END;
 $$;
-SELECT '2016-05-18'::date AS unambiguous_iso_date,
-       '2016-05-18 12:34:56'::timestamp AS unambiguous_iso_timestamp;
+
+SELECT '05-18-2016'::date AS mdy_date,
+       '05-18-2016 12:34:56'::timestamp AS mdy_timestamp;
+
+-- Postgres output style uses the DMY order for both input and output.
 SET datestyle TO 'Postgres, DMY';
-SELECT '18-05-2016'::date AS valid_dmy_date,
-       '18-05-2016 12:34:56'::timestamp AS valid_dmy_timestamp;
+SHOW datestyle;
+SELECT '18-05-2016'::date AS postgres_dmy_date,
+       '18-05-2016 12:34:56'::timestamp AS postgres_dmy_timestamp;
+
+-- Restore the original server/session default.
 SET datestyle TO DEFAULT;
 SHOW datestyle;
 
