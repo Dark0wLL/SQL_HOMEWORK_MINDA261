@@ -241,5 +241,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: postgres-validation-transcript
-          path: postgres-validation.log
+          path: |
+            postgres-validation.log
+            sql-course-homework/
           if-no-files-found: warn
