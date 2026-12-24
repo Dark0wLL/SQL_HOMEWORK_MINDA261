@@ -31,7 +31,31 @@ SELECT flight_no,
 FROM bookings.flights;
 
 -- Exercise 8: number of routes served by each aircraft type.
--- Correlated-subquery version.
+-- Run each version three times so that one unusually cold/warm execution
+-- does not determine the comparison. The first run may differ from later runs.
+\echo 'EXERCISE 8: CORRELATED SUBQUERY, RUN 1'
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT a.aircraft_code AS a_code,
+       a.model,
+       (SELECT count(r.aircraft_code)
+        FROM bookings.routes AS r
+        WHERE r.aircraft_code = a.aircraft_code) AS num_routes
+FROM bookings.aircrafts AS a
+GROUP BY 1, 2
+ORDER BY 3 DESC;
+
+\echo 'EXERCISE 8: CORRELATED SUBQUERY, RUN 2'
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT a.aircraft_code AS a_code,
+       a.model,
+       (SELECT count(r.aircraft_code)
+        FROM bookings.routes AS r
+        WHERE r.aircraft_code = a.aircraft_code) AS num_routes
+FROM bookings.aircrafts AS a
+GROUP BY 1, 2
+ORDER BY 3 DESC;
+
+\echo 'EXERCISE 8: CORRELATED SUBQUERY, RUN 3'
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
 SELECT a.aircraft_code AS a_code,
        a.model,
@@ -44,6 +68,7 @@ ORDER BY 3 DESC;
 
 -- Equivalent LEFT OUTER JOIN version. COUNT(r.aircraft_code), not COUNT(*),
 -- returns zero for an aircraft type with no matching routes.
+\echo 'EXERCISE 8: LEFT JOIN, RUN 1'
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
 SELECT a.aircraft_code AS a_code,
        a.model,
@@ -54,4 +79,25 @@ LEFT OUTER JOIN bookings.routes AS r
 GROUP BY 1, 2
 ORDER BY 3 DESC;
 
-RESET jit;
+\echo 'EXERCISE 8: LEFT JOIN, RUN 2'
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT a.aircraft_code AS a_code,
+       a.model,
+       count(r.aircraft_code) AS num_routes
+FROM bookings.aircrafts AS a
+LEFT OUTER JOIN bookings.routes AS r
+    ON r.aircraft_code = a.aircraft_code
+GROUP BY 1, 2
+ORDER BY 3 DESC;
+
+\echo 'EXERCISE 8: LEFT JOIN, RUN 3'
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT a.aircraft_code AS a_code,
+       a.model,
+       count(r.aircraft_code) AS num_routes
+FROM bookings.aircrafts AS a
+LEFT OUTER JOIN bookings.routes AS r
+    ON r.aircraft_code = a.aircraft_code
+GROUP BY 1, 2
+ORDER BY 3 DESC;
+
