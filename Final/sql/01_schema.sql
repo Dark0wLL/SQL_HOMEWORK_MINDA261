@@ -223,7 +223,7 @@ BEGIN
            'work_order'::text, w.status::text,
            COALESCE(w.result, mt.type_name)
     FROM work_order w
-    JOIN maintenance_type mt USING (maintenance_type_id)
+    JOIN maintenance_type mt ON mt.maintenance_type_id = w.maintenance_type_id
     WHERE w.aircraft_id = p_aircraft_id
     ORDER BY 1 DESC;
 END;
