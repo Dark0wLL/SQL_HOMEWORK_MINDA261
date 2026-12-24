@@ -100,11 +100,15 @@ CREATE TABLE homework.hw_configuration_seats (
     PRIMARY KEY (configuration_id, seat_no)
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS hw_flights_flight_aircraft_uq
+    ON bookings.flights (flight_id, aircraft_code);
+
 CREATE TABLE homework.hw_flight_configuration (
-    flight_id integer PRIMARY KEY
-        REFERENCES bookings.flights(flight_id),
+    flight_id integer PRIMARY KEY,
     aircraft_code char(3) NOT NULL,
     configuration_id bigint NOT NULL,
+    FOREIGN KEY (flight_id, aircraft_code)
+        REFERENCES bookings.flights (flight_id, aircraft_code),
     FOREIGN KEY (configuration_id, aircraft_code)
         REFERENCES homework.hw_aircraft_configurations
             (configuration_id, aircraft_code)
@@ -117,10 +121,11 @@ CREATE TABLE homework.hw_flight_configuration (
 CREATE SCHEMA
 CREATE TABLE
 CREATE TABLE
+CREATE INDEX
 CREATE TABLE
 ~~~
 
-Составной внешний ключ в hw_flight_configuration гарантирует, что конфигурация салона относится к тому же коду самолёта, который назначен рейсу.
+Два составных внешних ключа гарантируют согласованность сразу по обеим связям: указанный aircraft_code действительно назначен этому flight_id, а выбранная конфигурация салона принадлежит тому же aircraft_code. Один FK на configuration_id сам по себе этого не гарантирует.
 
 </details>
 
@@ -335,52 +340,82 @@ SELECT * FROM test_serial_hw ORDER BY id;
 
 ### Упражнение 12. Формат даты DateStyle
 
+Порядок ввода даты зависит от поля DateStyle. При MDY строка с днём 18 не может быть разобрана как месяц-день-год; ISO-порядок YYYY-MM-DD остаётся однозначным.
+
 ~~~sql
+SHOW datestyle;
+
 SET datestyle TO 'MDY';
 SELECT '05-18-2016'::date AS valid_mdy;
+
+DO $$
+BEGIN
+    PERFORM '18-05-2016'::date;
+    RAISE NOTICE 'Дата неожиданно принята при MDY.';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Ожидаемая ошибка разбора при MDY: %', SQLERRM;
+END;
+$$;
+
+SELECT '2016-05-18'::date AS unambiguous_iso_date;
 
 SET datestyle TO 'Postgres, DMY';
 SELECT '18-05-2016'::date AS valid_dmy;
 
 SET datestyle TO DEFAULT;
+SHOW datestyle;
 ~~~
 
-**Результат:**
+**Результат на контрольном запуске:**
 
 ~~~text
-  valid_mdy
+ DateStyle
+-----------
+ ISO, MDY
+(1 row)
+
+ valid_mdy
 ------------
  2016-05-18
 (1 row)
 
-  valid_dmy
+NOTICE: Ожидаемая ошибка разбора при MDY: date/time field value out of range: "18-05-2016"
+
+ valid_dmy
 ------------
- 2016-05-18
+ 18-05-2016
+(1 row)
+
+ DateStyle
+-----------
+ ISO, MDY
 (1 row)
 ~~~
 
-При MDY строка 18-05-2016 не разбирается: 18 не может быть номером месяца. После переключения на DMY та же календарная дата разбирается корректно.
+После SET datestyle TO 'Postgres, DMY' psql выводит дату в формате день-месяц-год. Само значение даты при этом не меняется.
 
 ### Упражнение 15. Форматирование даты и времени
 
-Для фиксированного контрольного значения результат не зависит от момента просмотра README:
+Упражнение проверяет форматирование текущего значения времени с помощью to_char. Результат часов и минут зависит от момента запуска, поэтому ниже приведён пример одного запуска, а не фиксированная дата.
 
 ~~~sql
 SELECT
-    to_char(timestamp '2026-12-24 13:00:00', 'HH24:MI:SS') AS time_24h,
-    to_char(timestamp '2026-12-24 13:00:00', 'DD.MM.YYYY') AS date_ru,
-    to_char(timestamp '2026-12-24 13:00:00',
-            'YYYY-MM-DD HH24:MI:SS') AS iso_like;
+    current_timestamp AS original_value,
+    to_char(current_timestamp, 'HH24:MI:SS') AS time_24h,
+    to_char(current_timestamp, 'DD.MM.YYYY') AS date_ru,
+    to_char(current_timestamp, 'YYYY-MM-DD HH24:MI:SS') AS iso_like;
 ~~~
 
-**Результат:**
+**Пример результата выполнения:**
 
 ~~~text
- time_24h |  date_ru   |      iso_like
-----------+------------+---------------------
- 13:00:00 | 24.12.2026 | 2026-12-24 13:00:00
+        original_value         | time_24h |  date_ru   |      iso_like
+-------------------------------+----------+------------+---------------------
+ 2026-12-24 11:33:53.577262+00 | 11:33:53 | 24.12.2026 | 2026-12-24 11:33:53
 (1 row)
 ~~~
+
+Значения времени меняются при каждом запуске; маски формата остаются теми же.
 
 ### Упражнение 21. Прибавление календарного месяца
 
@@ -456,7 +491,25 @@ SELECT * FROM test_bool_hw;
 
 ### Упражнение 33. Двумерные массивы
 
+В этом упражнении важна не только выборка элементов массива, но и создание таблицы с атрибутом meal text[][], заполнение четырьмя днями меню и обновление одного элемента массива.
+
 ~~~sql
+CREATE TEMP TABLE pilots_2d_hw (
+    pilot_name text PRIMARY KEY,
+    schedule integer[],
+    meal text[][]
+);
+
+INSERT INTO pilots_2d_hw VALUES
+('Ivan',  '{1,3,5,6,7}'::integer[],
+ '{ {"сосиска","макароны","кофе"}, {"котлета","каша","кофе"}, {"сосиска","каша","кофе"}, {"котлета","каша","чай"} }'::text[][]),
+('Petr',  '{1,2,5,7}'::integer[],
+ '{ {"котлета","каша","кофе"}, {"сосиска","макароны","чай"}, {"котлета","каша","чай"}, {"сосиска","каша","кофе"} }'::text[][]),
+('Pavel', '{2,5}'::integer[],
+ '{ {"сосиска","каша","кофе"}, {"котлета","макароны","чай"}, {"сосиска","макароны","кофе"}, {"котлета","каша","чай"} }'::text[][]),
+('Boris', '{3,5,6}'::integer[],
+ '{ {"котлета","каша","чай"}, {"сосиска","макароны","кофе"}, {"котлета","каша","кофе"}, {"сосиска","каша","чай"} }'::text[][]);
+
 SELECT pilot_name, schedule,
        meal[1][1] AS meal_day1,
        meal[2][1] AS meal_day2,
@@ -464,9 +517,17 @@ SELECT pilot_name, schedule,
        meal[4][1] AS meal_day4
 FROM pilots_2d_hw
 ORDER BY pilot_name;
+
+UPDATE pilots_2d_hw
+SET meal[1][1] = 'йогурт'
+WHERE pilot_name = 'Ivan';
+
+SELECT pilot_name, meal[1][1] AS meal_day1
+FROM pilots_2d_hw
+ORDER BY pilot_name;
 ~~~
 
-**Результат на данных, вставленных в скрипте:**
+**Результат до обновления:**
 
 ~~~text
  pilot_name |  schedule   | meal_day1 | meal_day2 | meal_day3 | meal_day4
@@ -478,21 +539,10 @@ ORDER BY pilot_name;
 (4 rows)
 ~~~
 
-Затем первое блюдо Ivan обновляется:
-
-~~~sql
-UPDATE pilots_2d_hw
-SET meal[1][1] = 'йогурт'
-WHERE pilot_name = 'Ivan';
-
-SELECT pilot_name, meal[1][1] AS meal_day1
-FROM pilots_2d_hw
-ORDER BY pilot_name;
-~~~
-
 **Результат после UPDATE:**
 
 ~~~text
+UPDATE 1
  pilot_name | meal_day1
 ------------+-----------
  Boris      | котлета
