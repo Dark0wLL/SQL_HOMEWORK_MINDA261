@@ -61,49 +61,54 @@ $$;
 SELECT * FROM homework.hw_progress ORDER BY student_id;
 
 -- Exercise 9: NOT NULL permits empty strings; CHECK rejects them.
-CREATE TEMP TABLE hw_students_nn (
+CREATE TEMP TABLE hw_students (
     student_id integer PRIMARY KEY,
     student_name text NOT NULL
 );
-INSERT INTO hw_students_nn VALUES (1, '');
+
+-- Empty string is not SQL NULL and is therefore accepted by NOT NULL.
+INSERT INTO hw_students VALUES (1, '');
 SELECT student_id, quote_nullable(student_name) AS student_name,
        length(student_name) AS name_length
-FROM hw_students_nn;
+FROM hw_students;
 
--- First refinement from the textbook: reject only the empty string.
-CREATE TEMP TABLE hw_students_nonempty (
-    student_id integer PRIMARY KEY,
-    student_name text NOT NULL CHECK (student_name <> '')
-);
-INSERT INTO hw_students_nonempty VALUES (1, 'Анна');
+-- Clear the demonstration row, then add the exact CHECK suggested in the book.
+DELETE FROM hw_students;
+ALTER TABLE hw_students
+    ADD CONSTRAINT hw_students_nonempty_name
+    CHECK (student_name <> '');
+
 DO $$
 BEGIN
-    INSERT INTO hw_students_nonempty VALUES (2, '');
+    INSERT INTO hw_students VALUES (2, '');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK (name <> '''') rejected an empty string.';
+    RAISE NOTICE 'Expected: CHECK (student_name <> '''') rejected an empty string.';
 END;
 $$;
--- A string containing spaces is not empty and therefore still passes.
-INSERT INTO hw_students_nonempty VALUES (3, ' ');
+
+-- A one- or two-space string still has nonzero length and passes the first CHECK.
+INSERT INTO hw_students VALUES (3, ' ');
+INSERT INTO hw_students VALUES (4, '  ');
 SELECT student_id, quote_nullable(student_name) AS student_name,
        length(student_name) AS name_length
-FROM hw_students_nonempty
+FROM hw_students
 ORDER BY student_id;
 
--- Second refinement: trim whitespace before checking for emptiness.
-CREATE TEMP TABLE hw_students_nonblank (
-    student_id integer PRIMARY KEY,
-    student_name text NOT NULL CHECK (btrim(student_name) <> '')
-);
-INSERT INTO hw_students_nonblank VALUES (1, 'Анна');
+-- After clearing the spaces, add a stricter trim-based check.
+DELETE FROM hw_students;
+ALTER TABLE hw_students
+    ADD CONSTRAINT hw_students_nonblank_name
+    CHECK (btrim(student_name) <> '');
+
+INSERT INTO hw_students VALUES (5, 'Анна');
 DO $$
 BEGIN
-    INSERT INTO hw_students_nonblank VALUES (2, '   ');
+    INSERT INTO hw_students VALUES (6, '   ');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Expected: CHECK with btrim rejected whitespace-only text.';
+    RAISE NOTICE 'Expected: btrim CHECK rejected whitespace-only text.';
 END;
 $$;
-SELECT * FROM hw_students_nonblank ORDER BY student_id;
+SELECT * FROM hw_students ORDER BY student_id;
 
 -- Exercise 17: views expose appropriate logical subsets of information.
 CREATE OR REPLACE VIEW homework.hw_pilot_flight_schedule AS
