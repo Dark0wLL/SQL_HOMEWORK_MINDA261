@@ -6,7 +6,7 @@
 
 ## Проверка выполнения
 
-Практические SQL-файлы выполнены на **PostgreSQL 17.12** (точная версия подтверждена выводом version() в GitHub Actions) с учебной базой **demo-small от 13.10.2016**. Команды запускались через psql с параметром ON_ERROR_STOP=1; скрипты завершились без SQL-ошибок. Отдельно проверены сценарии ДЗ №8 с двумя одновременными сессиями — оба варианта завершились штатно.
+Исполняемые сценарии проекта проверены в GitHub Actions на **PostgreSQL 17.12** с учебной базой **demo-small от 13.10.2016**. Скрипты запускаются через psql с параметром ON_ERROR_STOP=1. Отдельно проверены сценарии ДЗ №8 с двумя одновременными сессиями; все включённые в CI SQL-файлы завершились без ошибок. Упражнения 12–17 ДЗ №10 дополнительно выполнены локально в базе ais; автоматическая проверка этих упражнений зависит от доступности отдельного исходного файла.
 
 [Открыть журнал выполнения PostgreSQL в GitHub Actions](https://github.com/Dark0wLL/SQL_HOMEWORK_MINDA261/actions/runs/51564687434). В разделах ДЗ №5, ДЗ №7 и ДЗ №9 приведены результаты и планы из этого запуска.
 
@@ -1432,9 +1432,9 @@ SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
 
 | Класс | До индекса, мс | После индекса, мс |
 |---|---:|---:|
-| Comfort | 47.655 | 1.542 |
-| Business | 45.081 | 17.029 |
-| Economy | 58.087 | 58.477 |
+| Comfort | 54.614 | 1.936 |
+| Business | 50.954 | 19.257 |
+| Economy | 66.493 | 67.025 |
 
 Для Comfort и Business индекс сократил среднее время, поскольку выбирается меньшая доля таблицы. Для Economy планировщик оставил Seq Scan: выбирается большая часть строк, и последовательное чтение оказалось выгоднее. Сравнение повторяется три раза; это средние одного CI-запуска, а не универсальная характеристика PostgreSQL. Время зависит от кеша, нагрузки и оборудования.
 
@@ -1636,7 +1636,7 @@ Aggregate (actual rows=1 loops=1)
   -> Nested Loop (actual rows=10100 loops=1)
        -> CTE Scan on city_from a1 (actual rows=101 loops=1)
        -> CTE Scan on city_from a2 (actual rows=101 loops=101)
-Execution Time: 1.940 ms
+Execution Time: 1.919 ms
 ~~~
 
 План показывает однократное построение CTE через HashAggregate, затем два чтения материализованного результата через CTE Scan. Из 101 уникального города формируется 10 100 упорядоченных пар различных городов.
@@ -1661,7 +1661,7 @@ SELECT * FROM aircraft_list
 WHERE model ILIKE '%Boeing%';
 ~~~
 
-**Результат на CI:** при MATERIALIZED план содержит CTE Scan (3 подходящие строки после фильтрации 9 строк); при NOT MATERIALIZED план содержит прямой Seq Scan по bookings.aircrafts с тем же результатом. В этом запуске Execution Time составило 0.078 ms и 0.017 ms соответственно.
+**Результат на CI:** при MATERIALIZED план содержит CTE Scan (3 подходящие строки после фильтрации 9 строк); при NOT MATERIALIZED план содержит прямой Seq Scan по bookings.aircrafts с тем же результатом. В этом запуске Execution Time составило 0.060 ms и 0.018 ms соответственно.
 
 ### Упражнение 6. Оконная функция и WindowAgg
 
@@ -1683,8 +1683,8 @@ WindowAgg (actual rows=33121 loops=1)
   -> Index Only Scan using flights_flight_no_scheduled_departure_key
        on bookings.flights (actual rows=33121 loops=1)
          Heap Fetches: 33121
-Planning Time: 0.139 ms
-Execution Time: 14.071 ms
+Planning Time: 0.155 ms
+Execution Time: 15.156 ms
 ~~~
 
 WindowAgg вычисляет row_number внутри каждой группы flight_no в порядке scheduled_departure. Индекс уже содержит поля в требуемом порядке, поэтому отдельный узел Sort в этом запуске не потребовался.
@@ -1723,8 +1723,8 @@ ORDER BY 3 DESC;
 
 | Вариант | Среднее время, мс |
 |---|---:|
-| Коррелированный подзапрос | 0.560 |
-| LEFT OUTER JOIN | 0.263 |
+| Коррелированный подзапрос | 0.635 |
+| LEFT OUTER JOIN | 0.305 |
 
 **Структура плана коррелированного подзапроса:** Seq Scan по aircrafts, а подзапрос с Aggregate и Seq Scan по routes выполняется 9 раз — один раз для каждого типа самолёта.
 
