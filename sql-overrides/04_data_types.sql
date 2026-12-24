@@ -64,7 +64,12 @@ SELECT '18-05-2016'::date AS valid_dmy;
 SET datestyle TO DEFAULT;
 SHOW datestyle;
 
--- Exercise 15: to_char applied to the current timestamp.
+-- Exercise 15: exact format masks shown in the textbook.
+SELECT to_char(current_timestamp, 'mi:ss') AS minute_and_second;
+SELECT to_char(current_timestamp, 'dd') AS day_of_month;
+SELECT to_char(current_timestamp, 'yyyy-mm-dd') AS date_iso;
+
+-- Additional combined format example.
 SELECT current_timestamp AS original_value,
        to_char(current_timestamp, 'HH24:MI:SS') AS time_24h,
        to_char(current_timestamp, 'DD.MM.YYYY') AS date_ru,
@@ -138,8 +143,12 @@ SELECT pilot_name, meal
 FROM pilots_2d_hw
 ORDER BY pilot_name;
 
--- Exercise 35: JSONB concatenation. A value from the right-hand object
--- replaces a same-named top-level key from the left-hand object.
+-- Exercise 35: add a new key and value to an existing JSONB object.
+SELECT '{ "sports": "хоккей" }'::jsonb
+       || '{ "trips": 5 }'::jsonb AS added_key;
+
+-- Additional behavior: a same-named top-level key from the right-hand object
+-- replaces the value from the left-hand object.
 SELECT '{"model":"A320", "range":6100}'::jsonb
        || '{"range":6300, "winglets":true}'::jsonb AS merged_jsonb;
 SELECT '{"features":["wifi"]}'::jsonb
