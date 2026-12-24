@@ -306,7 +306,13 @@ INSERT INTO test_serial_hw(name) VALUES ('первая запись');
 INSERT INTO test_serial_hw(id, name) VALUES (2, 'id задан вручную');
 
 -- Следующее значение sequence совпадает с уже занятым id=2.
-INSERT INTO test_serial_hw(name) VALUES ('ожидаемый конфликт sequence');
+DO $
+BEGIN
+    INSERT INTO test_serial_hw(name) VALUES ('ожидаемый конфликт sequence');
+EXCEPTION WHEN unique_violation THEN
+    RAISE NOTICE 'Ожидаемый конфликт: nextval выдал уже занятый id=2.';
+END;
+$;
 
 INSERT INTO test_serial_hw(name) VALUES ('после конфликта');
 INSERT INTO test_serial_hw(name) VALUES ('будет удалена');
@@ -402,9 +408,33 @@ SELECT date '2016-01-31' + interval '1 month' AS january_plus_month,
 ~~~sql
 CREATE TEMP TABLE test_bool_hw (a boolean, b text);
 
--- В проектном скрипте проверяются все 11 INSERT из учебника.
--- Каждый INSERT обёрнут в обработчик исключений, чтобы ошибка
--- одного выражения не остановила остальные проверки.
+DO $
+DECLARE
+    v_sql text;
+BEGIN
+    FOREACH v_sql IN ARRAY ARRAY[
+        $q$INSERT INTO test_bool_hw VALUES ( TRUE, 'yes' )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( yes, 'yes' )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 'yes', true )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 'yes', TRUE )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( '1', 'true' )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 1, 'true' )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 't', 'true' )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 't', truth )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( true, true )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 1::boolean, 'true' )$q$,
+        $q$INSERT INTO test_bool_hw VALUES ( 111::boolean, 'true' )$q$
+    ]
+    LOOP
+        BEGIN
+            EXECUTE v_sql;
+            RAISE NOTICE 'OK: %', v_sql;
+        EXCEPTION WHEN OTHERS THEN
+            RAISE NOTICE 'ERROR [%]: %; запрос: %', SQLSTATE, SQLERRM, v_sql;
+        END;
+    END LOOP;
+END;
+$;
 
 SELECT * FROM test_bool_hw;
 ~~~
@@ -529,6 +559,14 @@ INSERT INTO homework.hw_progress VALUES
     (1, 'SQL', 'экзамен', 5),
     (2, 'SQL', 'зачет', 1);
 
+DO $
+BEGIN
+    INSERT INTO homework.hw_progress VALUES (3, 'SQL', 'зачет', 5);
+EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'Ожидаемо: CHECK запретил недопустимую оценку для зачёта.';
+END;
+$;
+
 SELECT * FROM homework.hw_progress ORDER BY student_id;
 ~~~
 
@@ -558,6 +596,14 @@ CREATE TABLE homework.hw_students (
 
 INSERT INTO homework.hw_students VALUES (1, 'Анна');
 
+DO $
+BEGIN
+    INSERT INTO homework.hw_students VALUES (2, '   ');
+EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'Ожидаемо: CHECK запрещает пустое имя или пробелы.';
+END;
+$;
+
 SELECT * FROM homework.hw_students;
 ~~~
 
@@ -574,9 +620,33 @@ SELECT * FROM homework.hw_students;
 
 ### Упражнение 17. Представления для разных групп пользователей
 
-В решении созданы четыре представления: расписание пилота, состояние рейсов для диспетчера, сведения о билетах пассажира и сводка бронирований для кассира.
+В решении создаются четыре представления для разных ролей. В них используются разные столбцы и срезы информации.
 
 ~~~sql
+CREATE OR REPLACE VIEW homework.hw_pilot_flight_schedule AS
+SELECT flight_id, flight_no, scheduled_departure, scheduled_arrival,
+       departure_airport, arrival_airport, aircraft_code
+FROM bookings.flights_v;
+
+CREATE OR REPLACE VIEW homework.hw_dispatcher_flight_status AS
+SELECT flight_id, flight_no, status, scheduled_departure, scheduled_arrival,
+       actual_departure, actual_arrival, departure_airport, arrival_airport,
+       aircraft_code
+FROM bookings.flights_v;
+
+CREATE OR REPLACE VIEW homework.hw_passenger_ticket_info AS
+SELECT t.ticket_no, t.passenger_name, tf.flight_id,
+       tf.fare_conditions, tf.amount
+FROM bookings.tickets AS t
+JOIN bookings.ticket_flights AS tf USING (ticket_no);
+
+CREATE OR REPLACE VIEW homework.hw_cashier_booking_summary AS
+SELECT b.book_ref, b.book_date, b.total_amount,
+       count(t.ticket_no) AS tickets_count
+FROM bookings.bookings AS b
+LEFT JOIN bookings.tickets AS t USING (book_ref)
+GROUP BY b.book_ref, b.book_date, b.total_amount;
+
 SELECT table_name
 FROM information_schema.views
 WHERE table_schema = 'homework'
@@ -877,9 +947,9 @@ ORDER BY aa.city, aa.airport_name;
 ~~~text
    city       | airport_code |      airport_name
 --------------+--------------+---------------------
- Москва       | DME          | Внуково
- Москва       | SVO          | Шереметьево
  Москва       | VKO          | Внуково
+ Москва       | DME          | Домодедово
+ Москва       | SVO          | Шереметьево
  Ульяновск    | ULV          | Баратаевка
  Ульяновск    | ULY          | Ульяновск-Восточный
 (5 rows)
@@ -980,6 +1050,18 @@ INSERT 0 9
 ### Упражнение 4. Обработка конфликта ON CONFLICT
 
 ~~~sql
+CREATE TABLE homework.hw_seats_conflict (
+    aircraft_code char(3) NOT NULL,
+    seat_no varchar(4) NOT NULL,
+    fare_conditions varchar(10) NOT NULL,
+    CONSTRAINT hw_seats_conflict_pkey
+        PRIMARY KEY (aircraft_code, seat_no)
+);
+
+INSERT INTO homework.hw_seats_conflict
+SELECT aircraft_code, seat_no, fare_conditions
+FROM bookings.seats;
+
 INSERT INTO homework.hw_seats_conflict
     (aircraft_code, seat_no, fare_conditions)
 SELECT aircraft_code, seat_no, fare_conditions
@@ -1046,14 +1128,36 @@ SELECT * FROM unique_null_hw;
 ### Упражнение 3. Селективность и индекс по fare_conditions
 
 ~~~sql
+CREATE TEMP TABLE ticket_flights_hw AS
+SELECT ticket_no, flight_id, fare_conditions, amount
+FROM bookings.ticket_flights;
+
+ANALYZE ticket_flights_hw;
+
 SELECT fare_conditions, count(*)
-FROM bookings.ticket_flights
+FROM ticket_flights_hw
 GROUP BY fare_conditions
 ORDER BY fare_conditions;
+
+-- Планы до создания индекса.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM ticket_flights_hw
+WHERE fare_conditions = 'Comfort';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM ticket_flights_hw
+WHERE fare_conditions = 'Business';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM ticket_flights_hw
+WHERE fare_conditions = 'Economy';
 
 CREATE INDEX ticket_flights_hw_fare_conditions_idx
     ON ticket_flights_hw (fare_conditions);
 
+ANALYZE ticket_flights_hw;
+
+-- Планы после создания индекса.
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT *
 FROM ticket_flights_hw
@@ -1537,6 +1641,15 @@ SELECT * FROM personnel_org_chart;
 ### Упражнение 16. Удаление элемента с продвижением потомков
 
 ~~~sql
+-- Сначала удаляем Захара и Анну, как в последовательности учебного примера.
+SELECT * FROM delete_subtree((
+    SELECT emp_nbr FROM personnel WHERE emp_name = 'Захар'
+));
+
+SELECT * FROM delete_subtree((
+    SELECT emp_nbr FROM personnel WHERE emp_name = 'Анна'
+));
+
 SELECT * FROM delete_and_promote_subtree((
     SELECT emp_nbr
     FROM personnel
@@ -1564,7 +1677,7 @@ SELECT * FROM personnel_org_chart;
 ### Упражнение 17. Представление с пятью уровнями
 
 ~~~sql
-CREATE VIEW create_paths_5
+CREATE OR REPLACE VIEW create_paths_5
     (level1, level2, level3, level4, level5) AS
 SELECT a1.emp, a2.emp, a3.emp, a4.emp, a5.emp
 FROM personnel_org_chart AS a1
@@ -1592,7 +1705,8 @@ SELECT * FROM create_paths_5;
 
 ~~~sql
 CREATE TEMP TABLE aircrafts_tmp AS
-SELECT * FROM aircrafts WITH DATA;
+SELECT * FROM aircrafts
+WITH DATA;
 
 ALTER TABLE aircrafts_tmp
 ADD COLUMN bin_column text;
