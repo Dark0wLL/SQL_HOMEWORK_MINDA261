@@ -6,7 +6,7 @@
 
 ## Проверка выполнения
 
-Практические SQL-файлы выполнены на **PostgreSQL 17.12** с учебной базой **demo-small от 13.10.2016**. Команды запускались через psql с параметром ON_ERROR_STOP=1; скрипты завершились без SQL-ошибок. Отдельно проверены сценарии ДЗ №8 с двумя одновременными сессиями — оба варианта завершились штатно.
+Практические SQL-файлы выполнены на **PostgreSQL 17.12** (точная версия подтверждена выводом version() в GitHub Actions) с учебной базой **demo-small от 13.10.2016**. Команды запускались через psql с параметром ON_ERROR_STOP=1; скрипты завершились без SQL-ошибок. Отдельно проверены сценарии ДЗ №8 с двумя одновременными сессиями — оба варианта завершились штатно.
 
 [Открыть журнал выполнения PostgreSQL в GitHub Actions](https://github.com/Dark0wLL/SQL_HOMEWORK_MINDA261/actions/runs/51564687434). В разделах ДЗ №5, ДЗ №7 и ДЗ №9 приведены результаты и планы из этого запуска.
 
@@ -1306,6 +1306,8 @@ INSERT 0 0
 
 ### Упражнение 1. UNIQUE и NULL
 
+По умолчанию значения NULL не считаются равными друг другу для обычного UNIQUE-индекса. Поэтому две строки с одним и тем же ненулевым компонентом и NULL во втором компоненте допустимы.
+
 ~~~sql
 CREATE TEMP TABLE unique_null_hw (
     key_part_a text NOT NULL,
@@ -1316,11 +1318,10 @@ CREATE UNIQUE INDEX unique_null_hw_idx
     ON unique_null_hw (key_part_a, key_part_b);
 
 INSERT INTO unique_null_hw VALUES ('A', NULL), ('A', NULL);
-
 SELECT * FROM unique_null_hw;
 ~~~
 
-**Результат в PostgreSQL по умолчанию:**
+**Результат:**
 
 ~~~text
  key_part_a | key_part_b
@@ -1330,9 +1331,30 @@ SELECT * FROM unique_null_hw;
 (2 rows)
 ~~~
 
-Обе строки допустимы: обычный UNIQUE-индекс считает NULL различными. Начиная с PostgreSQL 15 можно задать NULLS NOT DISTINCT, чтобы NULL участвовал в сравнении как обычное равное значение.
+В PostgreSQL 15+ можно изменить поведение с помощью NULLS NOT DISTINCT:
+
+~~~sql
+CREATE TEMP TABLE unique_null_not_distinct_hw (
+    key_part_a text NOT NULL,
+    key_part_b text
+);
+CREATE UNIQUE INDEX unique_null_not_distinct_hw_idx
+    ON unique_null_not_distinct_hw (key_part_a, key_part_b) NULLS NOT DISTINCT;
+
+INSERT INTO unique_null_not_distinct_hw VALUES ('A', NULL);
+
+DO $$
+BEGIN
+    INSERT INTO unique_null_not_distinct_hw VALUES ('A', NULL);
+EXCEPTION WHEN unique_violation THEN
+    RAISE NOTICE 'Ожидаемо: NULLS NOT DISTINCT запрещает повторный NULL-ключ.';
+END;
+$$;
+~~~
 
 ### Упражнение 3. Селективность и индекс по fare_conditions
+
+Создаётся временная копия таблицы ticket_flights, обновляется статистика, затем для каждого класса обслуживания измеряются три запуска COUNT(*) до и после создания индекса.
 
 ~~~sql
 CREATE TEMP TABLE ticket_flights_hw AS
@@ -1341,71 +1363,82 @@ FROM bookings.ticket_flights;
 
 ANALYZE ticket_flights_hw;
 
-SELECT fare_conditions, count(*)
+SELECT fare_conditions, count(*) AS rows_count
 FROM ticket_flights_hw
 GROUP BY fare_conditions
 ORDER BY fare_conditions;
 
--- Планы до создания индекса.
+-- Планы до индекса.
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ticket_flights_hw
-WHERE fare_conditions = 'Comfort';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
 
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ticket_flights_hw
-WHERE fare_conditions = 'Business';
+-- Три замера до индекса для каждого класса (команды повторяются в сценарии).
+\timing on
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
 
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ticket_flights_hw
-WHERE fare_conditions = 'Economy';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
 
 CREATE INDEX ticket_flights_hw_fare_conditions_idx
     ON ticket_flights_hw (fare_conditions);
-
 ANALYZE ticket_flights_hw;
 
--- Планы после создания индекса.
+-- Планы после индекса.
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ticket_flights_hw
-WHERE fare_conditions = 'Comfort';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
 
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ticket_flights_hw
-WHERE fare_conditions = 'Business';
+-- Три замера после индекса для каждого класса.
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Comfort';
 
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ticket_flights_hw
-WHERE fare_conditions = 'Economy';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Business';
+
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
+SELECT count(*) FROM ticket_flights_hw WHERE fare_conditions = 'Economy';
+\timing off
 ~~~
 
-**Распределение строк на demo-small:**
+**Количество строк на demo-small:**
 
 ~~~text
- fare_conditions | count
------------------+--------
- Business        | 107642
- Comfort         |  17291
- Economy         | 920793
+ fare_conditions | rows_count
+-----------------+-----------
+ Business        |    107642
+ Comfort         |     17291
+ Economy         |    920793
 (3 rows)
 ~~~
 
-**Одно измерение на PostgreSQL 17.12 в CI:**
+**Среднее время трёх запусков COUNT(*) в GitHub Actions (PostgreSQL 17.12):**
 
-~~~text
-Строк в таблице: 1 045 726.
+| Класс | До индекса, мс | После индекса, мс |
+|---|---:|---:|
+| Comfort | 47.655 | 1.542 |
+| Business | 45.081 | 17.029 |
+| Economy | 58.087 | 58.477 |
 
-До индекса:
-Comfort: 55.114 ms (17 291 строк, Seq Scan)
-Business: 53.991 ms (107 642 строк, Seq Scan)
-Economy: 98.645 ms (920 793 строк, Seq Scan)
+Для Comfort и Business индекс сократил среднее время, поскольку выбирается меньшая доля таблицы. Для Economy планировщик оставил Seq Scan: выбирается большая часть строк, и последовательное чтение оказалось выгоднее. Сравнение повторяется три раза; это средние одного CI-запуска, а не универсальная характеристика PostgreSQL. Время зависит от кеша, нагрузки и оборудования.
 
-После индекса:
-Comfort: 3.378 ms (17 291 строк, Bitmap Heap Scan)
-Business: 24.980 ms (107 642 строк, Bitmap Heap Scan)
-Economy: 99.425 ms (920 793 строк, Seq Scan)
-~~~
-
-Индекс помог при выборке меньших долей таблицы (Comfort и Business). Для Economy выбирается большая часть строк, поэтому последовательное сканирование оказалось выгоднее. Время — результат одного запуска, не среднее; оно зависит от оборудования, нагрузки и состояния кэша.
+Полный исполняемый сценарий с маркерами запусков и всеми повторениями: [sql-overrides/08_indexes.sql](sql-overrides/08_indexes.sql).
 
 </details>
 
@@ -1574,9 +1607,41 @@ WHERE aircraft_code = 'CR2';
 <details>
 <summary>🔽 Развернуть решения и планы выполнения 🔽</summary>
 
-Планы сняты на demo-small. Параметры cost, actual time, rows и buffers зависят от версии PostgreSQL, статистики и кэша; важнее структура плана и то, какие узлы выполняют основную работу.
+Планы сняты на demo-small, PostgreSQL 17.12. Параметры cost, actual time, rows и buffers зависят от версии PostgreSQL, статистики и кеша; ниже приведены фактические показатели одного CI-запуска. Для упражнения 8 каждый вариант был запущен три раза.
 
-### Упражнение 3. План CTE: MATERIALIZED и NOT MATERIALIZED
+### Упражнение 3. План CTE
+
+Для наблюдения узлов CTE используется выражение, к которому основной запрос обращается дважды:
+
+~~~sql
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+WITH city_from AS (
+    SELECT DISTINCT city
+    FROM bookings.airports
+)
+SELECT count(*)
+FROM city_from AS a1
+JOIN city_from AS a2
+  ON a1.city <> a2.city;
+~~~
+
+**Ключевые узлы фактического плана:**
+
+~~~text
+Aggregate (actual rows=1 loops=1)
+  CTE city_from
+    -> HashAggregate (actual rows=101 loops=1)
+         Group Key: airports.city
+         -> Seq Scan on airports (actual rows=104 loops=1)
+  -> Nested Loop (actual rows=10100 loops=1)
+       -> CTE Scan on city_from a1 (actual rows=101 loops=1)
+       -> CTE Scan on city_from a2 (actual rows=101 loops=101)
+Execution Time: 1.940 ms
+~~~
+
+План показывает однократное построение CTE через HashAggregate, затем два чтения материализованного результата через CTE Scan. Из 101 уникального города формируется 10 100 упорядоченных пар различных городов.
+
+**Замечание о версиях:** утверждение учебника о том, что CTE всегда материализуется, соответствует старому поведению PostgreSQL. В PostgreSQL 12+ простой нерекурсивный CTE, используемый один раз, может быть встроен в основной запрос. Чтобы продемонстрировать это различие, в исполняемом сценарии дополнительно сравниваются MATERIALIZED и NOT MATERIALIZED.
 
 ~~~sql
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
@@ -1596,27 +1661,7 @@ SELECT * FROM aircraft_list
 WHERE model ILIKE '%Boeing%';
 ~~~
 
-**MATERIALIZED — ключевые узлы фактического плана:**
-
-~~~text
-CTE Scan on aircraft_list (actual rows=3 loops=1)
-  Filter: (aircraft_list.model ~~* '%Boeing%'::text)
-  Rows Removed by Filter: 6
-  CTE aircraft_list
-    -> Seq Scan on bookings.aircrafts (actual rows=9 loops=1)
-Execution Time: 0.092 ms
-~~~
-
-**NOT MATERIALIZED — ключевые узлы фактического плана:**
-
-~~~text
-Seq Scan on bookings.aircrafts (actual rows=3 loops=1)
-  Filter: (aircrafts.model ~~* '%Boeing%'::text)
-  Rows Removed by Filter: 6
-Execution Time: 0.030 ms
-~~~
-
-В первом случае сначала материализуются все 9 строк CTE, а внешний запрос фильтрует результат. Во втором случае CTE встраивается в основной запрос, и фильтр выполняется непосредственно при чтении таблицы.
+**Результат на CI:** при MATERIALIZED план содержит CTE Scan (3 подходящие строки после фильтрации 9 строк); при NOT MATERIALIZED план содержит прямой Seq Scan по bookings.aircrafts с тем же результатом. В этом запуске Execution Time составило 0.078 ms и 0.017 ms соответственно.
 
 ### Упражнение 6. Оконная функция и WindowAgg
 
@@ -1637,15 +1682,16 @@ FROM bookings.flights;
 WindowAgg (actual rows=33121 loops=1)
   -> Index Only Scan using flights_flight_no_scheduled_departure_key
        on bookings.flights (actual rows=33121 loops=1)
-Planning Time: 0.141 ms
-Execution Time: 14.697 ms
+         Heap Fetches: 33121
+Planning Time: 0.139 ms
+Execution Time: 14.071 ms
 ~~~
 
 WindowAgg вычисляет row_number внутри каждой группы flight_no в порядке scheduled_departure. Индекс уже содержит поля в требуемом порядке, поэтому отдельный узел Sort в этом запуске не потребовался.
 
 ### Упражнение 8. Коррелированный подзапрос и LEFT JOIN
 
-Сначала число маршрутов считается коррелированным подзапросом:
+Сначала число маршрутов для каждого типа самолёта считается коррелированным подзапросом:
 
 ~~~sql
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
@@ -1659,7 +1705,7 @@ GROUP BY 1, 2
 ORDER BY 3 DESC;
 ~~~
 
-Затем подзапрос заменяется внешним соединением:
+Затем коррелированный подзапрос заменяется внешним соединением:
 
 ~~~sql
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
@@ -1673,32 +1719,20 @@ GROUP BY 1, 2
 ORDER BY 3 DESC;
 ~~~
 
-**Структура плана коррелированного подзапроса:**
+Оба запроса запускались три раза каждый. Среднее фактическое время одного CI-запуска:
 
-~~~text
-Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
-  SubPlan 1
-    -> Aggregate (actual rows=1 loops=9)
-         -> Seq Scan on bookings.routes r
-              Filter: (r.aircraft_code = a.aircraft_code)
-              actual rows=79 loops=9
-Execution Time: 0.616 ms
-~~~
+| Вариант | Среднее время, мс |
+|---|---:|
+| Коррелированный подзапрос | 0.560 |
+| LEFT OUTER JOIN | 0.263 |
 
-**Структура плана варианта с LEFT JOIN:**
+**Структура плана коррелированного подзапроса:** Seq Scan по aircrafts, а подзапрос с Aggregate и Seq Scan по routes выполняется 9 раз — один раз для каждого типа самолёта.
 
-~~~text
-HashAggregate (actual rows=9 loops=1)
-  Group Key: a.aircraft_code
-  -> Hash Right Join (actual rows=711 loops=1)
-       Hash Cond: (r.aircraft_code = a.aircraft_code)
-       -> Seq Scan on bookings.routes r (actual rows=710 loops=1)
-       -> Hash
-            -> Seq Scan on bookings.aircrafts a (actual rows=9 loops=1)
-Execution Time: 0.292 ms
-~~~
+**Структура плана LEFT JOIN:** Hash Right Join обрабатывает набор маршрутов одним соединением, затем HashAggregate группирует строки по типу самолёта. В обоих вариантах результат содержит 9 типов самолётов.
 
 LEFT JOIN необходим, чтобы в выборке остались и типы самолётов, которые не обслуживают ни одного маршрута: для них count(r.aircraft_code) вернёт 0. COUNT(*) здесь был бы неверен, так как для строки без совпадений он вернул бы 1.
+
+Результаты и планы зависят от размера данных, кеша и конфигурации сервера. Для воспроизведения все запросы находятся в [sql-overrides/10_query_plans.sql](sql-overrides/10_query_plans.sql).
 
 </details>
 
