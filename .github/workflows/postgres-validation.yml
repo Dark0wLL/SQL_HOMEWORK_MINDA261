@@ -236,6 +236,22 @@ jobs:
             echo "Could not download inf_sys_admin_prg.tgz; official adj_list.sql was not executed." | tee -a "$LOG"
           fi
 
+      - name: Append extracted SQL sources for audit
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo
+            echo "==================== EXTRACTED SQL SOURCE FILES ===================="
+            echo "PROJECT_DIR=$PROJECT_DIR"
+            find "$PROJECT_DIR" -type f -name '*.sql' -print | sort
+            while IFS= read -r file; do
+              echo
+              echo "==================== SOURCE: ${file#"$PROJECT_DIR"/} ===================="
+              cat "$file"
+            done < <(find "$PROJECT_DIR" -type f -name '*.sql' -print | sort)
+          } >> "$GITHUB_WORKSPACE/postgres-validation.log"
+
       - name: Upload SQL execution transcript
         if: always()
         uses: actions/upload-artifact@v4
