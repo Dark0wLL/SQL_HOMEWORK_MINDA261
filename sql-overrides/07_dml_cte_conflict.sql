@@ -10,11 +10,16 @@ SELECT aircraft_code, model, range
 FROM bookings.aircrafts
 WITH NO DATA;
 
+ALTER TABLE homework.hw_aircrafts_tmp
+    ADD PRIMARY KEY (aircraft_code);
+ALTER TABLE homework.hw_aircrafts_tmp
+    ADD UNIQUE (model);
+
 CREATE TABLE homework.hw_aircrafts_log (
     aircraft_code char(3) NOT NULL,
     model text NOT NULL,
     range integer NOT NULL,
-    when_add timestamptz NOT NULL DEFAULT current_timestamp,
+    when_add timestamp NOT NULL DEFAULT current_timestamp,
     operation text NOT NULL
 );
 
@@ -27,20 +32,21 @@ SELECT aircraft_code, model, range, when_add, operation
 FROM homework.hw_aircrafts_log
 ORDER BY when_add;
 
--- Exercise 2: the CTE's RETURNING list contains the three aircraft fields,
--- the timestamp and the operation. SELECT * transfers these five expressions
--- into the journal in exactly the same order.
-WITH inserted_aircraft
-    (aircraft_code, model, range, when_add, operation) AS (
-    INSERT INTO homework.hw_aircrafts_tmp (aircraft_code, model, range)
+-- Exercise 2: RETURNING * exposes the inserted aircraft row to the outer query.
+-- The outer SELECT adds the timestamp and operation name for the journal.
+WITH add_row AS (
+    INSERT INTO homework.hw_aircrafts_tmp
     SELECT aircraft_code, model, range
     FROM bookings.aircrafts
-    RETURNING aircraft_code, model, range,
-              current_timestamp, 'INSERT'::text
+    RETURNING *
 )
 INSERT INTO homework.hw_aircrafts_log
-SELECT *
-FROM inserted_aircraft;
+SELECT add_row.aircraft_code,
+       add_row.model,
+       add_row.range,
+       current_timestamp,
+       'INSERT'
+FROM add_row;
 
 SELECT count(*) AS logged_rows
 FROM homework.hw_aircrafts_log;
