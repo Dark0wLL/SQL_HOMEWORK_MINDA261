@@ -816,13 +816,13 @@ CREATE OR REPLACE VIEW homework.hw_passenger_ticket_info AS
 SELECT t.ticket_no, t.passenger_name, tf.flight_id,
        tf.fare_conditions, tf.amount
 FROM bookings.tickets AS t
-JOIN bookings.ticket_flights AS tf USING (ticket_no);
+JOIN bookings.ticket_flights AS tf ON tf.ticket_no = t.ticket_no;
 
 CREATE OR REPLACE VIEW homework.hw_cashier_booking_summary AS
 SELECT b.book_ref, b.book_date, b.total_amount,
        count(t.ticket_no) AS tickets_count
 FROM bookings.bookings AS b
-LEFT JOIN bookings.tickets AS t USING (book_ref)
+LEFT JOIN bookings.tickets AS t ON t.book_ref = tf.book_ref
 GROUP BY b.book_ref, b.book_date, b.total_amount;
 
 -- Вертикальное представление: только нужные столбцы аэропорта.
@@ -1002,7 +1002,7 @@ SELECT f.departure_city,
        max(tf.amount) AS max_ticket_price,
        min(tf.amount) AS min_ticket_price
 FROM bookings.flights_v AS f
-LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
+LEFT JOIN bookings.ticket_flights AS tf ON tf.flight_id = f.flight_id
 GROUP BY f.departure_city, f.arrival_city
 ORDER BY f.departure_city, f.arrival_city;
 ~~~
@@ -1030,7 +1030,7 @@ SELECT f.departure_city,
        max(tf.amount) AS max_ticket_price,
        min(tf.amount) AS min_ticket_price
 FROM bookings.flights_v AS f
-LEFT JOIN bookings.ticket_flights AS tf USING (flight_id)
+LEFT JOIN bookings.ticket_flights AS tf ON tf.flight_id = f.flight_id
 GROUP BY f.departure_city, f.arrival_city
 HAVING count(tf.flight_id) = 0
 ORDER BY f.departure_city, f.arrival_city;
@@ -1207,7 +1207,7 @@ FROM (
     GROUP BY city
     HAVING count(*) > 1
 ) AS cities
-JOIN bookings.airports AS aa USING (city)
+JOIN bookings.airports AS aa ON aa.city = f.city
 ORDER BY aa.city, aa.airport_name;
 ~~~
 
