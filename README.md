@@ -589,139 +589,170 @@ SELECT '{"features":["wifi"]}'::jsonb
 
 ### Упражнение 2. Ограничения CHECK
 
-Сначала в таблице есть ограничение, разрешающее только оценки 3, 4 и 5. Затем добавляется столбец test_form, а новая табличная проверка связывает допустимую оценку с формой контроля. Эксперимент также показывает, что старое ограничение на mark конфликтует с зачетными оценками 0 и 1, поэтому его приходится удалить.
+В примере используется та же предметная модель, что и в учебнике: таблицы students и progress. В progress сначала есть ограничение, разрешающее только оценки 3–5. После добавления test_form новое табличное ограничение связывает допустимую оценку с формой контроля: экзамен — 3, 4 или 5; зачет — 0 или 1.
 
 ~~~sql
+CREATE TABLE homework.hw_students (
+    record_book numeric(5) PRIMARY KEY,
+    name text NOT NULL,
+    doc_ser numeric(4),
+    doc_num numeric(6)
+);
+
+INSERT INTO homework.hw_students (record_book, name)
+VALUES (12300, 'Иванов Иван'),
+       (12301, 'Петров Петр'),
+       (12302, 'Сидоров Сидор');
+
 CREATE TABLE homework.hw_progress (
-    student_id integer NOT NULL,
-    course_code text NOT NULL,
-    mark integer NOT NULL,
+    record_book numeric(5) NOT NULL
+        REFERENCES homework.hw_students(record_book),
+    subject text NOT NULL,
+    acad_year text NOT NULL,
+    term numeric(1) NOT NULL CHECK (term IN (1, 2)),
+    mark numeric(1) NOT NULL DEFAULT 5,
     CONSTRAINT hw_progress_mark_old_check
-        CHECK (mark IN (3, 4, 5)),
-    PRIMARY KEY (student_id, course_code)
+        CHECK (mark >= 3 AND mark <= 5),
+    PRIMARY KEY (record_book, subject, acad_year, term)
 );
 
 ALTER TABLE homework.hw_progress
-    ADD COLUMN test_form text NOT NULL DEFAULT 'экзамен';
+    ADD COLUMN test_form text NOT NULL DEFAULT 'экзамен'
+    CHECK (test_form IN ('экзамен', 'зачет'));
 
 ALTER TABLE homework.hw_progress
     ADD CONSTRAINT hw_progress_mark_by_form CHECK (
         (test_form = 'экзамен' AND mark IN (3, 4, 5))
-        OR (test_form = 'зачет' AND mark IN (0, 1))
+        OR
+        (test_form = 'зачет' AND mark IN (0, 1))
     );
 
+-- Валидная оценка за экзамен принимается.
 INSERT INTO homework.hw_progress
-    (student_id, course_code, test_form, mark)
-VALUES (1, 'SQL', 'экзамен', 5);
+    (record_book, subject, acad_year, term, mark, test_form)
+VALUES (12300, 'Физика', '2024/2025', 1, 5, 'экзамен');
 
--- Эта корректная зачетная оценка блокируется старым CHECK (3, 4, 5).
+-- Корректная оценка за зачет блокируется старым CHECK (3..5).
 DO $$
 BEGIN
     INSERT INTO homework.hw_progress
-        (student_id, course_code, test_form, mark)
-    VALUES (2, 'SQL', 'зачет', 1);
+        (record_book, subject, acad_year, term, mark, test_form)
+    VALUES (12301, 'Физика', '2024/2025', 1, 1, 'зачет');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Ожидаемо: старое ограничение на mark конфликтует с зачетом.';
+    RAISE NOTICE 'Ожидаемо: старое ограничение mark (3..5) конфликтует с зачетом.';
 END;
 $$;
 
+-- Удаляем старое ограничение, оставляя новую табличную проверку.
 ALTER TABLE homework.hw_progress
     DROP CONSTRAINT hw_progress_mark_old_check;
 
+-- Теперь допустимая оценка за зачет проходит.
 INSERT INTO homework.hw_progress
-    (student_id, course_code, test_form, mark)
-VALUES (2, 'SQL', 'зачет', 1);
+    (record_book, subject, acad_year, term, mark, test_form)
+VALUES (12301, 'Физика', '2024/2025', 1, 1, 'зачет');
 
+-- Недопустимая оценка 5 за зачет отклоняется новым ограничением.
 DO $$
 BEGIN
     INSERT INTO homework.hw_progress
-        (student_id, course_code, test_form, mark)
-    VALUES (3, 'SQL', 'зачет', 5);
+        (record_book, subject, acad_year, term, mark, test_form)
+    VALUES (12302, 'Физика', '2024/2025', 1, 5, 'зачет');
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Ожидаемо: новое табличное ограничение запрещает 5 для зачета.';
+    RAISE NOTICE 'Ожидаемо: новое ограничение запрещает 5 для зачета.';
 END;
 $$;
 
-SELECT * FROM homework.hw_progress ORDER BY student_id;
+SELECT * FROM homework.hw_progress
+ORDER BY record_book, subject, acad_year, term;
 ~~~
 
 **Результат:**
 
 ~~~text
- student_id | course_code | mark | test_form
-------------+-------------+------+-----------
-          1 | SQL         |    5 | экзамен
-          2 | SQL         |    1 | зачет
+ record_book | subject | acad_year | term | mark | test_form
+-------------+---------+-----------+------+------+-----------
+       12300 | Физика  | 2024/2025 |    1 |    5 | экзамен
+       12301 | Физика  | 2024/2025 |    1 |    1 | зачет
 (2 rows)
 ~~~
 
-Две проверки показывают: старое ограничение конфликтовало с оценками зачета; после его удаления новая таблицевая проверка корректно принимает 0 или 1 для зачета и 3, 4 или 5 для экзамена.
+Две проверки показывают, что старое ограничение на mark конфликтует с зачетными оценками. После его удаления новое табличное ограничение принимает только допустимую комбинацию test_form и mark.
 
 ### Упражнение 9. NOT NULL и пустая строка
 
-NOT NULL запрещает только SQL-значение NULL. Пустая строка '' — это текстовое значение нулевой длины, поэтому она допустима. Сначала добавим ограничение CHECK (student_name <> ''); затем проверим, почему одного его недостаточно для строк из пробелов, и усилим проверку через trim.
+NOT NULL запрещает только SQL-значение NULL. Пустая строка '' — текстовое значение нулевой длины, поэтому она допустима. Проверим это на таблице students с атрибутами, использованными в учебнике.
 
 ~~~sql
-CREATE TEMP TABLE hw_students (
-    student_id integer PRIMARY KEY,
-    student_name text NOT NULL
+CREATE TABLE homework.hw_students (
+    record_book numeric(5) PRIMARY KEY,
+    name text NOT NULL,
+    doc_ser numeric(4),
+    doc_num numeric(6)
 );
 
--- Пустая строка не является NULL.
-INSERT INTO hw_students VALUES (1, '');
-SELECT student_id, quote_nullable(student_name) AS student_name,
-       length(student_name) AS name_length
-FROM hw_students;
+-- Пустая строка проходит ограничение NOT NULL.
+INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+VALUES (12300, '', 0402, 543281);
 
--- Удаляем демонстрационную строку и добавляем CHECK из задания.
-DELETE FROM hw_students;
-ALTER TABLE hw_students
-    ADD CONSTRAINT hw_students_nonempty_name
-    CHECK (student_name <> '');
+SELECT record_book, quote_nullable(name) AS name, length(name) AS name_length
+FROM homework.hw_students;
+
+-- Добавляем предложенное в учебнике ограничение.
+DELETE FROM homework.hw_students;
+ALTER TABLE homework.hw_students
+    ADD CONSTRAINT hw_students_name_nonempty CHECK (name <> '');
 
 DO $$
 BEGIN
-    INSERT INTO hw_students VALUES (2, '');
+    INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+    VALUES (12300, '', 0402, 543281);
 EXCEPTION WHEN check_violation THEN
     RAISE NOTICE 'Ожидаемо: CHECK отклонил пустую строку.';
 END;
 $$;
 
--- Один и два пробела имеют ненулевую длину и проходят первый CHECK.
-INSERT INTO hw_students VALUES (3, ' ');
-INSERT INTO hw_students VALUES (4, '  ');
-SELECT student_id, quote_nullable(student_name) AS student_name,
-       length(student_name) AS name_length
-FROM hw_students
-ORDER BY student_id;
+-- Один и два пробела — не пустые строки, поэтому проходят этот CHECK.
+INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+VALUES (12346, ' ', 0406, 112233),
+       (12347, '  ', 0407, 112234);
 
--- Очищаем строки из пробелов и добавляем более строгую проверку.
-DELETE FROM hw_students;
-ALTER TABLE hw_students
-    ADD CONSTRAINT hw_students_nonblank_name
-    CHECK (btrim(student_name) <> '');
+SELECT record_book, quote_nullable(name) AS name, length(name) AS name_length
+FROM homework.hw_students
+ORDER BY record_book;
 
-INSERT INTO hw_students VALUES (5, 'Анна');
+-- Более строгий вариант: также запретить значения, состоящие только из пробелов.
+DELETE FROM homework.hw_students;
+ALTER TABLE homework.hw_students
+    ADD CONSTRAINT hw_students_name_nonblank CHECK (btrim(name) <> '');
+
+INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+VALUES (12348, 'Анна', 0408, 112235);
+
 DO $$
 BEGIN
-    INSERT INTO hw_students VALUES (6, '   ');
+    INSERT INTO homework.hw_students (record_book, name, doc_ser, doc_num)
+    VALUES (12349, '   ', 0409, 112236);
 EXCEPTION WHEN check_violation THEN
-    RAISE NOTICE 'Ожидаемо: btrim CHECK отклонил строку из пробелов.';
+    RAISE NOTICE 'Ожидаемо: CHECK с btrim отклонил строку из пробелов.';
 END;
 $$;
-SELECT * FROM hw_students ORDER BY student_id;
+
+SELECT record_book, quote_nullable(name) AS name, length(name) AS name_length
+FROM homework.hw_students
+ORDER BY record_book;
 ~~~
 
 **Результат проверки NOT NULL:**
 
 ~~~text
- student_id | student_name | name_length
-------------+--------------+------------
-          1 | ''           |           0
+ record_book | name | name_length
+-------------+------+------------
+       12300 | ''   |           0
 (1 row)
 ~~~
 
-**После CHECK (student_name <> '')** пустая строка отклоняется, но строки из одного и двух пробелов проходят и имеют длину 1 и 2. После добавления CHECK (btrim(student_name) <> '') строка из пробелов также отклоняется.
+После CHECK (name <> '') пустая строка отклоняется, но строки из одного и двух пробелов проходят и имеют ненулевую длину. Дополнительный вариант с btrim запрещает и такие «невидимые» значения.
 
 ### Упражнение 17. Представления для разных групп пользователей
 
