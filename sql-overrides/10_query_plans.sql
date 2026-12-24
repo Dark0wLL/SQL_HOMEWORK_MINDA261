@@ -30,24 +30,28 @@ SELECT flight_no,
        ) AS departure_number
 FROM bookings.flights;
 
--- Exercise 8: correlated scalar subquery.
+-- Exercise 8: number of routes served by each aircraft type.
+-- Correlated-subquery version.
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
-SELECT a.aircraft_code,
+SELECT a.aircraft_code AS a_code,
        a.model,
-       (SELECT count(*)
+       (SELECT count(r.aircraft_code)
         FROM bookings.routes AS r
-        WHERE r.aircraft_code = a.aircraft_code) AS routes_count
+        WHERE r.aircraft_code = a.aircraft_code) AS num_routes
 FROM bookings.aircrafts AS a
-ORDER BY a.aircraft_code;
+GROUP BY 1, 2
+ORDER BY 3 DESC;
 
--- Equivalent LEFT JOIN + GROUP BY version.
+-- Equivalent LEFT OUTER JOIN version. COUNT(r.aircraft_code), not COUNT(*),
+-- returns zero for an aircraft type with no matching routes.
 EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
-SELECT a.aircraft_code,
+SELECT a.aircraft_code AS a_code,
        a.model,
-       count(r.aircraft_code) AS routes_count
+       count(r.aircraft_code) AS num_routes
 FROM bookings.aircrafts AS a
-LEFT JOIN bookings.routes AS r USING (aircraft_code)
-GROUP BY a.aircraft_code, a.model
-ORDER BY a.aircraft_code;
+LEFT OUTER JOIN bookings.routes AS r
+    ON r.aircraft_code = a.aircraft_code
+GROUP BY 1, 2
+ORDER BY 3 DESC;
 
 RESET jit;
